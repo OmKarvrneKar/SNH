@@ -11,6 +11,7 @@ from app.core.enums import (
     MemoryStatus,
     RelationType,
     ResolutionCategory,
+    TemporalPrecision,
     VerificationStatus,
 )
 from app.models.memory import (
@@ -112,6 +113,103 @@ def _create_memory_row(
     return mem
 
 
+def _materialize_previous_transition_value(
+    db: Session,
+    entity: Entity,
+    source: Source,
+    claim: NormalizedClaim,
+    replacement_memory: Memory,
+    previous_embedding: List[float],
+    effective_confidence: float,
+    recorded_at: datetime,
+) -> None:
+    """Preserve explicit previous_value from a confirmed migration as a HISTORICAL record (without fabricating valid_from)."""
+    if (
+        not claim.is_transition
+        or not claim.raw_previous_value
+        or not claim.previous_canonical_value
+        or claim.previous_canonical_value == claim.canonical_value
+        or claim.valid_from is None
+        or replacement_memory.status != MemoryStatus.CURRENT
+        or replacement_memory.verification_status != VerificationStatus.CONFIRMED
+    ):
+        return
+
+    existing_prev = (
+        db.query(Memory)
+        .filter(
+            Memory.entity_id == entity.id,
+            Memory.attribute == claim.canonical_attribute,
+            Memory.context_key == claim.context_key,
+            Memory.normalized_value == claim.previous_canonical_value,
+            Memory.status != MemoryStatus.REJECTED,
+        )
+        .first()
+    )
+
+    if existing_prev is None:
+        prev_summary = (
+            f"{claim.display_entity} [{claim.context_key}] {claim.canonical_attribute} is {claim.raw_previous_value}"
+        )
+        existing_prev = Memory(
+            entity_id=entity.id,
+            attribute=claim.canonical_attribute,
+            value=claim.raw_previous_value,
+            normalized_value=claim.previous_canonical_value,
+            summary_text=prev_summary,
+            context_key=claim.context_key,
+            context_json=claim.context_json,
+            valid_from=None,  # Never fabricate start date for migration predecessor
+            valid_to=claim.valid_from,
+            temporal_precision=TemporalPrecision.UNKNOWN,
+            recorded_at=recorded_at,
+            status=MemoryStatus.HISTORICAL,
+            verification_status=VerificationStatus.CONFIRMED,
+            confidence=effective_confidence,
+            certainty_level=claim.certainty_level,
+            primary_source_id=source.id,
+            evidence_text=claim.evidence_text,
+            extraction_method=claim.extraction_method,
+            embedding_json=previous_embedding,
+        )
+        db.add(existing_prev)
+        db.flush()
+        add_provenance_if_absent(
+            db=db,
+            memory_id=existing_prev.id,
+            source_id=source.id,
+            evidence_text=claim.evidence_text,
+            extraction_method=claim.extraction_method,
+            extraction_confidence=claim.extraction_confidence,
+            recorded_at=recorded_at,
+        )
+
+    existing_rel = (
+        db.query(MemoryRelationship)
+        .filter(
+            MemoryRelationship.source_memory_id == replacement_memory.id,
+            MemoryRelationship.target_memory_id == existing_prev.id,
+            MemoryRelationship.relation_type == RelationType.SUPERSEDES,
+        )
+        .first()
+    )
+    if existing_rel is None:
+        db.add(
+            MemoryRelationship(
+                source_memory_id=replacement_memory.id,
+                target_memory_id=existing_prev.id,
+                relation_type=RelationType.SUPERSEDES,
+                metadata_json={
+                    "transition_date": claim.valid_from.isoformat(),
+                    "previous_value": existing_prev.value,
+                    "new_value": replacement_memory.value,
+                    "inferred_from_transition": True,
+                },
+            )
+        )
+        db.flush()
+
+
 def apply_classification_decision(
     db: Session,
     entity: Entity,
@@ -122,6 +220,7 @@ def apply_classification_decision(
     effective_confidence: float,
     recorded_at: datetime,
     supersede_threshold: float = 0.65,
+    previous_embedding: Optional[List[float]] = None,
 ) -> Tuple[Optional[Memory], ConflictRecord]:
     """
     Apply a deterministic ClassificationDecision to the database without committing.
@@ -177,6 +276,16 @@ def apply_classification_decision(
             confidence=effective_confidence,
             recorded_at=recorded_at,
         )
+        _materialize_previous_transition_value(
+            db=db,
+            entity=entity,
+            source=source,
+            claim=claim,
+            replacement_memory=resulting_memory,
+            previous_embedding=previous_embedding or claim_embedding,
+            effective_confidence=effective_confidence,
+            recorded_at=recorded_at,
+        )
         link_automatic_dependencies(db, resulting_memory)
 
     elif resolution == ResolutionCategory.COEXIST:
@@ -203,6 +312,16 @@ def apply_classification_decision(
                 )
             )
         db.flush()
+        _materialize_previous_transition_value(
+            db=db,
+            entity=entity,
+            source=source,
+            claim=claim,
+            replacement_memory=resulting_memory,
+            previous_embedding=previous_embedding or claim_embedding,
+            effective_confidence=effective_confidence,
+            recorded_at=recorded_at,
+        )
         link_automatic_dependencies(db, resulting_memory)
 
     elif resolution == ResolutionCategory.SUPERSEDE:

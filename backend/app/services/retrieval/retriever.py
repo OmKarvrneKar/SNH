@@ -48,6 +48,7 @@ class RetrievalBundle:
     entity_missing: bool = False
     ambiguous_contexts: bool = False
     future_date_unverified: bool = False
+    incomplete_historical_evidence: bool = False
 
 
 def _extract_sources(mem: Memory) -> List[SourceRefOut]:
@@ -206,12 +207,28 @@ class HybridRetriever:
             bundle.limitations.append("No non-rejected memories exist for the requested entity.")
             return bundle
 
-        # Narrow by canonical attribute when specified, falling back only if semantic match is strong
+        # Narrow by requested attribute with strict attribute-aware gating when attr_matched is empty
         if interp.attribute:
-            attr_matched = [m for m in all_entity_memories if m.attribute == interp.attribute]
-            scoped_pool = attr_matched if attr_matched else all_entity_memories
-            if not attr_matched:
-                bundle.limitations.append(f"No direct attribute match for '{interp.attribute}'; checked semantic matches.")
+            scoped_pool, attr_gate_note = self._filter_by_requested_attribute(
+                all_entity_memories,
+                interp,
+            )
+            if attr_gate_note:
+                bundle.limitations.append(attr_gate_note)
+            if not scoped_pool:
+                # Allow CONFLICT_STATUS with explicit target_value (e.g. REJECTED claims logged only in ConflictRecord)
+                has_target_conflict = bool(
+                    entity_obj is not None
+                    and interp.intent == QueryIntent.CONFLICT_STATUS
+                    and interp.target_value
+                    and any(
+                        rec.incoming_claim_json.get("canonical_entity") == entity_obj.canonical_name
+                        and (rec.incoming_claim_json.get("canonical_value") or "").strip().lower() == interp.target_value
+                        for rec in db.query(ConflictRecord).all()
+                    )
+                )
+                if not has_target_conflict:
+                    return bundle
         else:
             scoped_pool = all_entity_memories
 
@@ -396,25 +413,118 @@ class HybridRetriever:
     ) -> None:
         eligible = [m for m in pool if m.status in (ACTIVE_STATUSES | {MemoryStatus.HISTORICAL})]
         if as_of is not None:
+            if interp.temporal_mode == "BEFORE":
+                boundary_matches = [m for m in eligible if is_valid_at(m.valid_from, m.valid_to, as_of)]
+                disjoint_prior = sorted(
+                    [
+                        m
+                        for m in eligible
+                        if m.status == MemoryStatus.HISTORICAL
+                        and m.valid_to is not None
+                        and ensure_utc(m.valid_to) <= as_of
+                        and m not in boundary_matches
+                    ],
+                    key=lambda item: ensure_utc(item.valid_to) or datetime.min.replace(tzinfo=timezone.utc),
+                    reverse=True,
+                )
+
+                if not interp.context_key:
+                    default_boundary = [m for m in boundary_matches if m.context_key == "scope:default"]
+                    other_boundary = [m for m in boundary_matches if m.context_key != "scope:default"]
+                    default_disjoint = [m for m in disjoint_prior if m.context_key == "scope:default"]
+                    if default_boundary or default_disjoint:
+                        scope_boundary = default_boundary
+                        scope_disjoint = default_disjoint
+                        other_hist = other_boundary
+                    else:
+                        scope_boundary = boundary_matches
+                        scope_disjoint = disjoint_prior
+                        other_hist = []
+                else:
+                    scope_boundary = boundary_matches
+                    scope_disjoint = disjoint_prior
+                    other_hist = []
+
+                bounded_boundary = [m for m in scope_boundary if m.valid_from is not None]
+                unbounded_boundary = [m for m in scope_boundary if m.valid_from is None]
+
+                if bounded_boundary:
+                    # Continuous bounded interval covers the instant before cutoff -> do not mix older superseded values
+                    primary_hist = bounded_boundary
+                    supporting_extra = scope_disjoint
+                elif unbounded_boundary:
+                    # Immediate predecessor has unknown valid_from -> include it plus earlier disjoint intervals
+                    primary_hist = unbounded_boundary + scope_disjoint
+                    supporting_extra = []
+                    if scope_disjoint:
+                        bundle.limitations.append(
+                            "One or more prior intervals are disjoint and a pre-transition fact has an unknown start date."
+                        )
+                elif scope_disjoint:
+                    primary_hist = scope_disjoint
+                    supporting_extra = []
+                    bundle.limitations.append(
+                        f"Only earlier disjoint historical interval(s) exist before {as_of.date().isoformat()}; "
+                        "no continuous memory covers the gap up to the cutoff date."
+                    )
+                else:
+                    primary_hist = []
+                    supporting_extra = []
+
+                for m in primary_hist:
+                    temp_score = 1.0 if m in bounded_boundary else (0.75 if m in unbounded_boundary else 0.7)
+                    s, b = _score_memory(m, query_embedding, interp, temp_score, self._settings)
+                    bundle.primary_memories.append(_to_evidence_item(m, s, b))
+                    if m.valid_from is None:
+                        bundle.limitations.append(
+                            f"Memory '{m.value}' ({m.id}) has an unknown start date (valid_from=null); "
+                            f"validity is known to end prior to {ensure_utc(m.valid_to).date().isoformat() if m.valid_to else 'N/A'}."
+                        )
+                for m in supporting_extra:
+                    s, b = _score_memory(m, query_embedding, interp, 0.3, self._settings)
+                    bundle.supporting_history.append(_to_evidence_item(m, s, b))
+                for m in other_hist:
+                    s, b = _score_memory(m, query_embedding, interp, 0.5, self._settings)
+                    bundle.other_context_memories.append(_to_evidence_item(m, s, b))
+                if not bundle.primary_memories:
+                    bundle.limitations.append(
+                        f"No confirmed memory was recorded before {as_of.isoformat()}."
+                    )
+                return
+
+            # Exact point-in-time AS_OF lookup
             matched = [m for m in eligible if is_valid_at(m.valid_from, m.valid_to, as_of)]
             if not interp.context_key:
                 default_matched = [m for m in matched if m.context_key == "scope:default"]
                 other_matched = [m for m in matched if m.context_key != "scope:default"]
-                primary_hist = default_matched if default_matched else matched
+                scoped_matched = default_matched if default_matched else matched
                 other_hist = other_matched if default_matched else []
             else:
-                primary_hist = matched
+                scoped_matched = matched
                 other_hist = []
 
-            for m in primary_hist:
-                # Prefer memories with explicit valid_from bounds bracketing as_of over unknown-start memories
-                temp_score = 1.0 if m.valid_from is not None else 0.5
-                s, b = _score_memory(m, query_embedding, interp, temp_score, self._settings)
-                bundle.primary_memories.append(_to_evidence_item(m, s, b))
-                if m.valid_from is None:
+            bounded_exact = [m for m in scoped_matched if m.valid_from is not None]
+            unbounded_exact = [m for m in scoped_matched if m.valid_from is None]
+
+            if bounded_exact:
+                for m in bounded_exact:
+                    s, b = _score_memory(m, query_embedding, interp, 1.0, self._settings)
+                    bundle.primary_memories.append(_to_evidence_item(m, s, b))
+                for m in unbounded_exact:
+                    s, b = _score_memory(m, query_embedding, interp, 0.4, self._settings)
+                    bundle.supporting_history.append(_to_evidence_item(m, s, b))
+                    bundle.limitations.append(
+                        f"Memory '{m.value}' ({m.id}) has an unknown start date (valid_from=null) and was excluded in favor of bounded intervals."
+                    )
+            elif unbounded_exact:
+                # Never assume continuous validity backwards to arbitrary earlier dates when valid_from is unknown
+                bundle.incomplete_historical_evidence = True
+                for m in unbounded_exact:
+                    s, b = _score_memory(m, query_embedding, interp, 0.5, self._settings)
+                    bundle.primary_memories.append(_to_evidence_item(m, s, b))
                     bundle.limitations.append(
                         f"Memory '{m.value}' ({m.id}) has an unknown start date (valid_from=null); "
-                        f"validity is known to end prior to {ensure_utc(m.valid_to).date().isoformat() if m.valid_to else 'N/A'}."
+                        f"validity at exact date {as_of.date().isoformat()} cannot be confirmed without fabricating a start date."
                     )
             for m in other_hist:
                 s, b = _score_memory(m, query_embedding, interp, 0.5, self._settings)
@@ -442,6 +552,54 @@ class HybridRetriever:
                 temp_score = 0.9 if m.status == MemoryStatus.HISTORICAL else 0.75
                 s, b = _score_memory(m, query_embedding, interp, temp_score, self._settings)
                 bundle.primary_memories.append(_to_evidence_item(m, s, b))
+
+    def _filter_by_requested_attribute(
+        self,
+        memories: List[Memory],
+        interp: QueryInterpretation,
+    ) -> Tuple[List[Memory], Optional[str]]:
+        """Gate evidence strictly by exact attribute, target_value, or justified attribute equivalence."""
+        req_attr = interp.attribute
+        if not req_attr:
+            return memories, None
+
+        exact = [m for m in memories if m.attribute == req_attr]
+        if exact:
+            return exact, None
+
+        if interp.target_value:
+            target_hits = [m for m in memories if m.normalized_value == interp.target_value]
+            if target_hits:
+                return target_hits, None
+
+        ignored_tokens = {"primary", "main", "default", "core"}
+        req_tokens = set(req_attr.split("_")) - ignored_tokens
+        equivalent: List[Memory] = []
+
+        req_attr_emb: Optional[List[float]] = None
+        if self._embedder.backend != "hash":
+            req_attr_emb = self._embedder.embed(req_attr.replace("_", " "))
+
+        for m in memories:
+            mem_tokens = set(m.attribute.split("_")) - ignored_tokens
+            if req_tokens and req_tokens.issubset(mem_tokens):
+                equivalent.append(m)
+                continue
+            if req_attr_emb is not None:
+                mem_attr_emb = self._embedder.embed(m.attribute.replace("_", " "))
+                if cosine_similarity(req_attr_emb, mem_attr_emb) >= 0.58:
+                    equivalent.append(m)
+
+        if equivalent:
+            return (
+                equivalent,
+                f"No exact '{req_attr}' attribute; matched semantically equivalent attribute(s).",
+            )
+
+        return (
+            [],
+            f"No stored memory matches requested attribute '{req_attr}'.",
+        )
 
     def _populate_conflict_status(
         self,

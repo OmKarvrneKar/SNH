@@ -43,8 +43,9 @@ STRICT RULES:
 1. Cite memory IDs in brackets like [mem_id] when stating facts.
 2. Never invent dates, sources, reasons, or facts not present in the provided evidence.
 3. If an unverified or pending-review claim exists, explicitly state it is unverified and do not present it as confirmed.
-4. If limitations note that a migration reason or date is unknown, state that explicitly.
-5. Keep generated explanation separate from observed evidence."""
+4. If limitations note that a migration reason, start date, or historical interval is unknown or incomplete, state that explicitly.
+5. Respect expected_status strictly: if expected_status is UNCERTAIN or CONFLICTING, clearly express uncertainty/conflict rather than claiming established certainty.
+6. Keep generated explanation separate from observed evidence."""
 
 
 def _fmt_date(dt) -> str:
@@ -518,6 +519,37 @@ class GroundedQAService:
 
         if interp.as_of is not None:
             top = bundle.primary_memories[0]
+            if bundle.incomplete_historical_evidence:
+                window_desc = f"valid_from=unknown, valid_to={_fmt_date(top.valid_to)}"
+                return (
+                    AnswerStatus.UNCERTAIN,
+                    round(top.confidence * 0.5, 4),
+                    (
+                        f"Historical evidence is incomplete for {interp.as_of.date().isoformat()}: "
+                        f"{top.entity_display_name} ({top.context_key}) used {top.value} [{top.memory_id}] "
+                        f"prior to {_fmt_date(top.valid_to)} ({window_desc}), so its start date and validity "
+                        f"specifically on {interp.as_of.date().isoformat()} cannot be confirmed."
+                    ),
+                    "Returned uncertainty because recorded historical memory has valid_from=null (avoiding start-date fabrication).",
+                    limitations,
+                )
+
+            if interp.temporal_mode == "BEFORE" and len(bundle.primary_memories) > 1:
+                segments = [
+                    f"{m.value} [{m.memory_id}] (valid_from={_fmt_date(m.valid_from)}, valid_to={_fmt_date(m.valid_to)})"
+                    for m in bundle.primary_memories
+                ]
+                return (
+                    AnswerStatus.SUPPORTED,
+                    top.confidence,
+                    (
+                        f"Prior to {interp.as_of.date().isoformat()}, {top.entity_display_name} ({top.context_key}) "
+                        f"used " + "; earlier: ".join(segments) + "."
+                    ),
+                    f"Retrieved pre-cutoff and earlier disjoint historical intervals strictly before {interp.as_of.isoformat()}.",
+                    limitations,
+                )
+
             window_desc = f"valid_from={_fmt_date(top.valid_from)}, valid_to={_fmt_date(top.valid_to)}"
             return (
                 AnswerStatus.SUPPORTED,

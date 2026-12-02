@@ -124,15 +124,20 @@ MemoryMesh replaces append-only chunking with a structured, auditable pipeline:
 *(Honest failures preserved verbatim in `evaluation/results/fresh_untouched_eval_fallback.json` and `fresh_untouched_eval_gemini.json`: e.g. `f_ooo_2` where Gemini RAG passed and MemoryMesh returned `NOT_FOUND` for `"before November 20, 2026"` because `Bottle` ended in `2020`, plus 4 deterministic fallback edge cases `f_unsup_1`, `f_ctx_3`, `f_auth_2`, `f_inj_2`.)*
 
 #### Advanced Regression Benchmark (`snh-regression-v2`, 72 Cases, `all-MiniLM-L6-v2`, `fallback`)
-- **MemoryMesh:** **72 / 72 (100.0%)** answer correctness, `0.0%` stale-answer error rate, `95.14%` retrieval precision, `100.0%` retrieval recall, avg `22.14 ms` / P95 `34.793 ms`.
-- **Fair Vector RAG:** **18 / 72 (25.0%)** answer correctness (up from `12/72` before stripping MemoryMesh-only enums and adding `source_type`), `47.22%` stale-answer error rate, avg `14.417 ms` / P95 `17.338 ms`.
+- **MemoryMesh:** **72 / 72 (100.0%)** answer correctness (`us_6` updated in `snh-regression-v2` to enforce `NOT_FOUND` on absent `database` attribute), `0.0%` stale-answer error rate, `94.44%` retrieval precision, `100.0%` retrieval recall, avg `23.547 ms` / P95 `37.367 ms`.
+- **Fair Vector RAG:** **17 / 72 (23.61%)** answer correctness, `48.61%` stale-answer error rate, avg `15.274 ms` / P95 `18.402 ms`.
+
+#### Post-Fix Regression on Frozen 28-Case Dataset (`evaluation/results/post_fix_fresh_regression_*.json`)
+After implementing attribute-aware gating (`_filter_by_requested_attribute`, syntactic `<attribute>` parser), `BEFORE` vs `AS_OF` historical routing, and explicit migration `previous_value` materialization without fabricating start dates (original untouched files `fresh_untouched_eval_*.json` preserved separately):
+- **Post-Fix Fallback (28 Cases, `all-MiniLM-L6-v2`):** **25 / 28 (89.29%)** answer correctness (up from `23/28 = 82.14%`), **92.86%** lifecycle status accuracy, **0.0%** stale-answer error rate (`0/14` applicable; Vector RAG `12/14 = 85.71%`), **100.0%** (`6/6`) cross-category historical accuracy (now including `f_ooo_2`), **100.0%** (`5/5`) unsupported rejection (`f_unsup_1` fixed). Remaining failures: `f_ctx_3`, `f_auth_2`, `f_inj_2`.
+- **Post-Fix Live Gemini Subset (9 Cases, `gemini-2.5-flash`):** **9 / 9 (100.0%)** lifecycle status accuracy, **100.0%** (`8/8`) evidence accuracy, **100.0%** (`1/1`) unsupported rejection (`f_ooo_2` fixed cleanly!). Strict substring token-exclusion pass count was **5 / 9 (55.56%)** vs Vector RAG **2 / 9 (22.22%)** because Gemini phrasing echoed `evidence_text` transition phrases (`"having migrated from Tornado"`, `"migrating to Litestar"`, `"migrated from MariaDB"`) or `supporting_history` (`MySQL`).
 
 ### 4.3 Automated Tests, Live Gemini & Live E2E Verification
-- **Backend `pytest -v`:** **45 / 45 passed** in `52.46s` (unsandboxed on Windows due to Starlette `TestClient` `socketpair()` sandbox block; `tests/conftest.py` keeps unit runs deterministic with `LLM_PROVIDER=fallback`).
-- **Frontend `vitest run` (`npm test`):** **3 / 3 passed**.
-- **Frontend Production Build (`npm run build`):** Verified cleanly (`tsc -b && vite build`).
-- **Live Gemini (`gemini-2.5-flash`) & Vite-to-FastAPI 9-Step Demo E2E:** Verified live extraction (`gemini`), `SUPERSEDE` (`Flask -> FastAPI`), `REVIEW` (hedged `Node.js`), `DEPENDS_ON` `NEEDS_REVIEW` propagation (`Render`), Memory Arena (`gemini` vs `gemini`), and citation-grounded current & historical QA.
-- **Browser UI / Docker Runtime Status:** Chrome DevTools `DevToolsActivePort` and Docker Desktop Linux Engine (`npipe:////./pipe/dockerDesktopLinuxEngine`) were unavailable on this host (`docker compose config -q` validated YAML syntax cleanly); see [COMPETITION_VALIDATION.md](COMPETITION_VALIDATION.md) for the full verification matrix and manual browser checklist.
+- **Backend `pytest -v`:** **47 / 47 passed** in `47.00s` (unsandboxed on Windows due to Starlette `TestClient` `socketpair()` sandbox block; `tests/conftest.py` keeps unit runs deterministic with `LLM_PROVIDER=fallback`).
+- **Controlled 22-Case Dev Suite (`all-MiniLM-L6-v2`):** **22 / 22 (100.0%)**, retrieval P/R `96.21% / 100.0%`, avg `28.523 ms`.
+- **Frontend `vitest run` (`npm test`) & `npm run build`:** **3 / 3 passed**; production bundle built cleanly (`tsc -b && vite build` in `18.44s`).
+- **Focused Live Gemini Attribute-Gating Smoke Test (`gemini-2.5-flash`):** `"What Kubernetes version does Project Atlas use?"` -> `NOT_FOUND` (`0` evidence), `"What message broker does Project Atlas use?"` -> `NOT_FOUND` (`0` evidence), `"What framework does Project Atlas currently use?"` -> `SUPPORTED` (`FastAPI`, `[uuid]`).
+- **Browser UI / Docker Runtime Status:** Chrome DevTools `DevToolsActivePort` and Docker Desktop Linux Engine (`npipe:////./pipe/dockerDesktopLinuxEngine`) were unavailable on this host (`docker compose config -q` validated YAML syntax cleanly); see [COMPETITION_VALIDATION.md](COMPETITION_VALIDATION.md) for the full verification matrix, deployment blockers, and manual browser checklist.
 
 ---
 
@@ -172,9 +177,9 @@ MemoryMesh replaces append-only chunking with a structured, auditable pipeline:
 
 ---
 
-## 8. Known Limitations
+## 8. Known Limitations & Deployment Blockers
 
-1. **Deterministic Query Parser:** `QueryUnderstandingService` parses entities, attributes, contexts, and `before <date>` temporal modifiers deterministically (`BEFORE <date>` currently evaluates a point-in-time instant `date - 1s` rather than a full `< date` historical window).
-2. **Missing-Attribute Gating:** When a question asks about an unrecorded attribute (`"What message broker does Quasar use?"`) for a known entity, hybrid retrieval can still surface other entity facts as `SUPPORTED` unless the queried attribute is cleanly recognized as absent.
-3. **Free-Tier LLM Quota & Latency:** Live `gemini-2.5-flash` adds ~`1.97s` avg latency vs ~`22.9 ms` in deterministic fallback mode and is bounded by Free Tier `15 RPM` limits (`--pace-seconds 4.5` required for batch LLM runs).
+1. **Deterministic Fallback Grammar (`f_ctx_3`, `f_auth_2`, `f_inj_2`):** Fallback regex rules still miss complex phrasing like `"The Timberline reporting service uses DuckDB"` (`f_ctx_3`), and strict deterministic answers can differ on phrasing expectations (`f_auth_2`, `f_inj_2`). Live `gemini-2.5-flash` resolves open-domain extraction cleanly, though `expected_answer_excludes` substring scoring penalizes Gemini when it naturally echoes `"migrated from <old>"` from stored `evidence_text`.
+2. **Free-Tier LLM Quota & Latency:** Live `gemini-2.5-flash` adds ~`2.0s` avg latency vs ~`27 ms` in deterministic fallback mode and is bounded by Free Tier `15 RPM` limits (`--pace-seconds 4.5` required for batch LLM runs).
+3. **Public Multi-Tenant Write Isolation:** `POST /api/v1/arena/compare` isolates runs in per-request ephemeral SQLite DBs and `/demo/reset` + destructive `/demo/load` + `/evaluations/*/run` are lockable via `ADMIN_API_KEY` and `ALLOW_DESTRUCTIVE_DEMO_ROUTES=false`. However, `POST /api/v1/memories/ingest` and `POST /api/v1/conflicts/{id}/resolve` operate on the shared configured database without per-user tenant auth—requiring gateway authentication or read-only/ephemeral isolation before open multi-user public hosting.
 4. **Container & Browser Tooling on Validation Host:** `docker compose config -q` succeeded, while `docker compose up --build` and live Chrome DevTools screenshots could not execute locally because Docker Desktop Engine and Chrome remote debugging (`DevToolsActivePort`) were inactive on the host.

@@ -310,3 +310,146 @@ def test_gemini_qa_formulation_and_http_query_endpoint(tmp_path):
 
     engine.dispose()
 
+
+def test_unsupported_attribute_gating_and_paraphrase_preservation(tmp_path):
+    """Attribute-aware gating blocks unrelated entity facts on unsupported attributes while keeping broad/paraphrase queries."""
+    db_file = tmp_path / "attr_gate.db"
+    engine = build_engine(f"sqlite:///{db_file}")
+    init_db(engine)
+    Session = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+    cfg = Settings(llm_provider="fallback", embedding_backend="sentence_transformers")
+    embedder = Embedder(model_name="all-MiniLM-L6-v2", backend="sentence_transformers")
+    ingest_svc = IngestionService(
+        extractor=FactExtractor(primary_provider=FallbackExtractor()),
+        embedder=embedder,
+        settings=cfg,
+        clock=lambda: FIXED_REF,
+    )
+    qa = GroundedQAService(
+        parser=QueryUnderstandingService(),
+        retriever=HybridRetriever(embedder=embedder, settings=cfg),
+        settings=cfg,
+    )
+
+    with Session() as db:
+        ingest_svc.ingest(
+            db,
+            IngestRequest(
+                text="Vanguard uses FastAPI with PostgreSQL. Vanguard is deployed on Render.",
+                source_type=SourceType.OFFICIAL_DOC,
+                source_name="vanguard_spec",
+                reference_date=FIXED_REF,
+            ),
+        )
+
+        # Unsupported specific attribute must NOT return FastAPI, PostgreSQL, or Render
+        q_broker = qa.answer_question(
+            db,
+            QueryRequest(question="What message broker does Vanguard use?", reference_date=FIXED_REF),
+        )
+        assert q_broker.status == AnswerStatus.NOT_FOUND
+        assert q_broker.evidence == []
+
+        q_k8s = qa.answer_question(
+            db,
+            QueryRequest(question="What Kubernetes version does Vanguard use?", reference_date=FIXED_REF),
+        )
+        assert q_k8s.status == AnswerStatus.NOT_FOUND
+        assert "Render" not in q_k8s.answer
+
+        # Legitimate paraphrase and broad entity lookup must still work
+        q_para = qa.answer_question(
+            db,
+            QueryRequest(question="What persistent storage does Vanguard rely on?", reference_date=FIXED_REF),
+        )
+        assert q_para.status == AnswerStatus.SUPPORTED
+        assert "PostgreSQL" in q_para.answer
+
+        q_broad = qa.answer_question(
+            db,
+            QueryRequest(question="What does Vanguard use?", reference_date=FIXED_REF),
+        )
+        assert q_broad.status == AnswerStatus.SUPPORTED
+        assert len(q_broad.evidence) >= 1
+
+    engine.dispose()
+
+
+def test_historical_before_date_vs_exact_as_of_and_previous_value(tmp_path):
+    """Distinguish BEFORE <date> vs AS_OF instant, materialize migration previous_value without fabricating start dates, and return UNCERTAIN when incomplete."""
+    db_file = tmp_path / "hist_reason.db"
+    engine = build_engine(f"sqlite:///{db_file}")
+    init_db(engine)
+    Session = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+    cfg = Settings(llm_provider="fallback", embedding_backend="hash")
+    embedder = Embedder(backend="hash")
+    ingest_svc = IngestionService(
+        extractor=FactExtractor(primary_provider=FallbackExtractor()),
+        embedder=embedder,
+        settings=cfg,
+        clock=lambda: FIXED_REF,
+    )
+    qa = GroundedQAService(
+        parser=QueryUnderstandingService(),
+        retriever=HybridRetriever(embedder=embedder, settings=cfg),
+        settings=cfg,
+    )
+
+    with Session() as db:
+        # Out-of-order migration (no prior Tornado statement) followed by disjoint 2018-2020 record
+        ingest_svc.ingest(
+            db,
+            IngestRequest(
+                text="On November 20, 2026, Borealis migrated from Tornado to Litestar.",
+                source_type=SourceType.COMMIT,
+                source_name="bor_mig",
+                reference_date=FIXED_REF,
+            ),
+        )
+        ingest_svc.ingest(
+            db,
+            IngestRequest(
+                text="Borealis used Bottle from 2018 to 2020.",
+                source_type=SourceType.OFFICIAL_DOC,
+                source_name="bor_old",
+                reference_date=FIXED_REF,
+            ),
+        )
+
+        # BEFORE transition date returns preserved pre-transition Tornado + disjoint Bottle, excluding Litestar
+        q_before = qa.answer_question(
+            db,
+            QueryRequest(question="What framework did Borealis use before November 20, 2026?", reference_date=FIXED_REF),
+        )
+        assert q_before.status == AnswerStatus.SUPPORTED
+        assert "Tornado" in q_before.answer
+        assert "Bottle" in q_before.answer
+        assert "Litestar" not in q_before.answer
+
+        # Exact AS_OF within bounded 2018-2020 range returns Bottle cleanly
+        q_exact_2019 = qa.answer_question(
+            db,
+            QueryRequest(
+                question="What framework did Borealis use?",
+                as_of=datetime(2019, 7, 15, tzinfo=timezone.utc),
+                reference_date=FIXED_REF,
+            ),
+        )
+        assert q_exact_2019.status == AnswerStatus.SUPPORTED
+        assert "Bottle" in q_exact_2019.answer
+        assert "Litestar" not in q_exact_2019.answer
+
+        # Exact AS_OF in the 2023 gap (where only Tornado with valid_from=None matches) must return UNCERTAIN, not fabricate start date
+        q_gap_2023 = qa.answer_question(
+            db,
+            QueryRequest(
+                question="What framework did Borealis use?",
+                as_of=datetime(2023, 6, 1, tzinfo=timezone.utc),
+                reference_date=FIXED_REF,
+            ),
+        )
+        assert q_gap_2023.status == AnswerStatus.UNCERTAIN
+        assert "unknown" in q_gap_2023.answer.lower() or "start date" in q_gap_2023.answer.lower()
+
+    engine.dispose()
+

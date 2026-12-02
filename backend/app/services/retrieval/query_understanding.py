@@ -79,10 +79,31 @@ def _normalize_caller_context(raw_ctx: Optional[Union[Dict[str, str], str]]) -> 
     return (key if val_dict else None), val_dict
 
 
+BROAD_NON_ATTRIBUTE_TOKENS = {
+    "something", "anything", "everything", "nothing", "else", "more", "kind", "type",
+    "evidence", "source", "sources", "provenance", "proof", "reason", "reasons",
+    "conflict", "conflicts", "dispute", "disputes", "review", "alert", "alerts",
+    "happened", "changed", "change", "changes", "timeline", "history", "details",
+    "overview", "summary", "technologies", "tools", "status", "the", "a", "an",
+}
+
+
 def _detect_attribute(question_lower: str) -> Optional[str]:
+    # Specific compound/platform attributes must be checked before generic 'version'
+    if re.search(r"\b(?:kubernetes|k8s)\b", question_lower):
+        return "kubernetes_version" if "version" in question_lower else "deployment"
+    if re.search(r"\b(?:message\s+broker|broker|message\s+queue|event\s+bus)\b", question_lower):
+        return "message_broker"
+    if re.search(r"\b(?:cache|caching\s+(?:layer|system|store))\b", question_lower):
+        return "cache"
+    if re.search(r"\b(?:search\s+engine|search\s+index)\b", question_lower):
+        return "search_engine"
+    if re.search(r"\b(?:cloud\s+provider|cloud\s+platform)\b", question_lower):
+        return "cloud_provider"
+
     if re.search(r"\b(?:framework|frameworks|web framework|backend stack|tech stack)\b", question_lower):
         return "backend_framework"
-    if re.search(r"\b(?:database|databases|db|datastore)\b", question_lower):
+    if re.search(r"\b(?:database|databases|db|datastore|data store|persistent storage)\b", question_lower):
         return "database"
     if re.search(r"\b(?:deployed|deployment|hosting|hosted|platform|runs on)\b", question_lower):
         return "deployment"
@@ -99,6 +120,19 @@ def _detect_attribute(question_lower: str) -> Optional[str]:
     for kw in DEPLOYMENT_KEYWORDS:
         if re.search(rf"\b{re.escape(kw)}\b", question_lower):
             return "deployment"
+
+    # Extract explicit attribute noun phrase from "What/Which <attribute> does/did/is ..."
+    attr_match = re.search(
+        r"\b(?:what|which)\s+(?:kind\s+of\s+|type\s+of\s+)?(?P<attr>[a-z][a-z0-9_-]*(?:\s+[a-z][a-z0-9_-]*){0,2})\s+(?:does|did|is|are|was|were|will)\b",
+        question_lower,
+    )
+    if attr_match:
+        phrase = attr_match.group("attr").strip()
+        tokens = phrase.split()
+        if tokens and not all(t in BROAD_NON_ATTRIBUTE_TOKENS for t in tokens):
+            if not (len(tokens) >= 1 and tokens[0] in {"evidence", "source", "sources", "review", "conflict", "conflicts"}):
+                return canonicalize_attribute(phrase)
+
     return None
 
 

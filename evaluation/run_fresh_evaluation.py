@@ -248,13 +248,44 @@ def run_fresh_evaluation(
                     engine.dispose()
 
     n = len(results)
+    case_by_id: Dict[str, Dict[str, Any]] = {}
+    for sc in scenarios:
+        for c in sc["cases"]:
+            case_by_id[c["id"]] = c
 
     def _rate(cat_names: List[str], key: str) -> float:
         tot = sum(cat_stats.get(c, {}).get("total", 0) for c in cat_names)
         ok = sum(cat_stats.get(c, {}).get(key, 0) for c in cat_names)
         return round(ok / tot, 4) if tot else 0.0
 
+    # Explicit denominator checks so historical_accuracy includes before-date/as_of history even in out_of_order scenarios
+    temporal_history_ids = {
+        c["id"]
+        for c in case_by_id.values()
+        if (
+            c["category"] in {"historical_questions", "temporal_updates"}
+            or bool(c.get("as_of"))
+            or "before " in c["question"].lower()
+        )
+        and c["expected_status"] != "UNCERTAIN"  # Exclude future-date abstention cases
+    }
+    stale_applicable_ids = {
+        c["id"] for c in case_by_id.values() if bool(c.get("expected_answer_excludes"))
+    }
+    unsupported_ids = {
+        c["id"] for c in case_by_id.values() if c["category"] == "unsupported_questions"
+    }
+
+    mm_temp_hist_ok = sum(1 for r in results if r["id"] in temporal_history_ids and r["mm_answer_correct"])
+    rag_temp_hist_ok = sum(1 for r in results if r["id"] in temporal_history_ids and r["rag_answer_correct"])
+    mm_stale_applicable = sum(1 for r in results if r["id"] in stale_applicable_ids and r["mm_stale_leaked"])
+    rag_stale_applicable = sum(1 for r in results if r["id"] in stale_applicable_ids and r["rag_stale_leaked"])
+    temp_hist_n = len(temporal_history_ids)
+    stale_n = len(stale_applicable_ids)
+    unsup_n = len(unsupported_ids)
+
     report: Dict[str, Any] = {
+        "evaluation_kind": "post_fix_regression",
         "dataset_version": raw["dataset_version"],
         "embedding_backend": embedding_backend,
         "embedding_model": settings.embedding_model,
@@ -262,11 +293,23 @@ def run_fresh_evaluation(
         "gemini_model": settings.gemini_model if llm_mode == "gemini" else None,
         "gemini_subset_only": gemini_subset_only,
         "dataset_size": n,
+        "denominators": {
+            "total_cases": n,
+            "all_temporal_history_cases": temp_hist_n,
+            "category_historical_and_temporal_cases": sum(
+                cat_stats.get(c, {}).get("total", 0) for c in ("historical_questions", "temporal_updates")
+            ),
+            "stale_applicable_cases": stale_n,
+            "unsupported_cases": unsup_n,
+            "evidence_checked_cases": prov_checked,
+        },
         "memory_mesh": {
             "answer_correct_count": mm_answer_ok_cnt,
             "answer_correctness": round(mm_answer_ok_cnt / n, 4) if n else 0.0,
             "lifecycle_status_accuracy": round(mm_lifecycle_ok_cnt / n, 4) if n else 0.0,
             "stale_answer_error_rate": round(mm_stale_cnt / n, 4) if n else 0.0,
+            "stale_answer_error_rate_applicable": round(mm_stale_applicable / stale_n, 4) if stale_n else 0.0,
+            "all_temporal_history_accuracy": round(mm_temp_hist_ok / temp_hist_n, 4) if temp_hist_n else 0.0,
             "historical_accuracy": _rate(["historical_questions", "temporal_updates"], "mm_answer_ok"),
             "conflict_disclosure": _rate(["conflicting_authoritative_sources", "false_source_authority", "dependency_impact"], "mm_answer_ok"),
             "evidence_accuracy": round(prov_ok_cnt / prov_checked, 4) if prov_checked else 0.0,
@@ -278,6 +321,8 @@ def run_fresh_evaluation(
             "answer_correct_count": rag_answer_ok_cnt,
             "answer_correctness": round(rag_answer_ok_cnt / n, 4) if n else 0.0,
             "stale_answer_error_rate": round(rag_stale_cnt / n, 4) if n else 0.0,
+            "stale_answer_error_rate_applicable": round(rag_stale_applicable / stale_n, 4) if stale_n else 0.0,
+            "all_temporal_history_accuracy": round(rag_temp_hist_ok / temp_hist_n, 4) if temp_hist_n else 0.0,
             "historical_accuracy": _rate(["historical_questions", "temporal_updates"], "rag_answer_ok"),
             "conflict_disclosure": _rate(["conflicting_authoritative_sources", "false_source_authority", "dependency_impact"], "rag_answer_ok"),
             "unsupported_rejection": _rate(["unsupported_questions"], "rag_answer_ok"),
@@ -288,15 +333,15 @@ def run_fresh_evaluation(
         "mm_failures": [r for r in results if not r["mm_answer_correct"] or not r["mm_status_matched"]],
         "results": results,
         "limitations": [
-            f"Untouched dataset evaluated once without pre-tuning (llm_mode={llm_mode}, embedding_backend={embedding_backend}).",
+            f"Post-fix regression run on the frozen 28-case dataset (llm_mode={llm_mode}, embedding_backend={embedding_backend}); original untouched artifacts preserved separately.",
             "Answer correctness evaluates factual accuracy and abstention without requiring MemoryMesh-specific status strings from Baseline RAG.",
-            "Lifecycle status accuracy is reported separately for MemoryMesh only.",
+            "Both category-scoped historical_accuracy and cross-category all_temporal_history_accuracy (including f_ooo_2) are reported alongside stale_applicable_cases denominators.",
         ],
     }
 
     if save_report:
         RESULTS_DIR.mkdir(parents=True, exist_ok=True)
-        fname = "fresh_untouched_eval_gemini.json" if llm_mode == "gemini" else "fresh_untouched_eval_fallback.json"
+        fname = "post_fix_fresh_regression_gemini.json" if llm_mode == "gemini" else "post_fix_fresh_regression_fallback.json"
         (RESULTS_DIR / fname).write_text(json.dumps(report, indent=2), encoding="utf-8")
 
     return report

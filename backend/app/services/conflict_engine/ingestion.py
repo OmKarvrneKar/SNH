@@ -191,6 +191,21 @@ class IngestionService:
                 )
                 target_status_before = target_before_mem.status.value if target_before_mem else None
 
+                previous_embedding: Optional[List[float]] = None
+                if (
+                    decision.resolution in {ResolutionCategory.INSERT, ResolutionCategory.COEXIST}
+                    and claim.is_transition
+                    and claim.raw_previous_value
+                    and claim.previous_canonical_value
+                    and claim.previous_canonical_value != claim.canonical_value
+                    and claim.valid_from is not None
+                ):
+                    prev_summary = (
+                        f"{claim.display_entity} [{claim.context_key}] "
+                        f"{claim.canonical_attribute} is {claim.raw_previous_value}"
+                    )
+                    previous_embedding = self._embedder.embed(prev_summary)
+
                 resulting_mem, conflict_rec = apply_classification_decision(
                     db=db,
                     entity=entity,
@@ -201,6 +216,7 @@ class IngestionService:
                     effective_confidence=effective_conf,
                     recorded_at=now_utc,
                     supersede_threshold=self._settings.supersede_confidence_threshold,
+                    previous_embedding=previous_embedding,
                 )
 
                 explanation = self._build_decision_explanation(

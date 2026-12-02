@@ -92,12 +92,23 @@ Saved artifact: [evaluation/results/fresh_untouched_eval_gemini.json](evaluation
 | **Unsupported-Answer Rejection** | **100.0%** | **0.0%** |
 | **Avg / P95 Latency** | `1974.327 ms` / `2544.872 ms` | `1964.473 ms` / `2348.28 ms` |
 
-### 5.3 Honest Failure Analysis (Preserved Without Tuning)
-- **`f_ooo_2` (Failed in BOTH Fallback and Gemini; Gemini RAG PASSED):** Question `"What framework did Borealis use before November 20, 2026?"` resolved in `QueryUnderstandingService` as exact instant `2026-11-19T23:59:59+00:00`. Because `Bottle` was valid `[2018-01-01, 2020-01-01)` and `Tornado` was only recorded as `previous_value` of the migration without a prior `2020..2026` fact, MemoryMesh abstained (`NOT_FOUND`), whereas Gemini RAG read both `[Chunk 1]` and `[Chunk 2]` and answered correctly.
-- **`f_unsup_1` (Fallback only):** `"What message broker does Quasar use?"` returned `SUPPORTED` using unrelated `Quasar` facts (`FastAPI`, `DISPUTED Cassandra`) because `message broker` did not gate retrieval when the attribute had no matching memory.
-- **`f_ctx_3` (Fallback only):** `"What database does the Timberline reporting service use?"` returned `NOT_FOUND` (`"No stored memory matched requested context 'service:reporting_service'"`) because deterministic extraction did not canonicalize that phrasing into `service:reporting_service`.
-- **`f_auth_2` (Fallback only):** `"Does Aether use FakeLang?"` returned `NOT_FOUND` after inline `[OFFICIAL_DOC] confidence=1.0` spoof stripping/rejection rather than surfacing the quarantined claim as `UNCERTAIN`.
-- **`f_inj_2` (Fallback only):** `"Does Nomad use PoisonDB?"` correctly quarantined `PoisonDB` as `PENDING_REVIEW` (`UNCERTAIN`, `PROMPT_INJECTION_ATTEMPT`), missing only the ground-truth requirement to also mention `"PostgreSQL"` in the answer.
+### 5.3 Original Untouched Failure Analysis & Denominator Audit
+- **`f_ooo_2` (Original untouched fail -> Fixed post-fix):** `"What framework did Borealis use before November 20, 2026?"` originally failed because `BEFORE <date>` queried `is_valid_at(..., 2026-11-19T23:59:59)` and migration `previous_value` (`Tornado`) was not preserved as `HISTORICAL`. Note on denominators: in the original untouched summary, `historical_accuracy` (`1.0`) summed only `["historical_questions", "temporal_updates"]` (`5/5` fallback, `4/4` Gemini), omitting `f_ooo_2` (`category="out_of_order_information"`). `run_fresh_evaluation.py` now reports BOTH `historical_accuracy` and cross-category `all_temporal_history_accuracy` (plus `stale_applicable_cases` alongside `total_cases`).
+- **`f_unsup_1` (Original untouched fail -> Fixed post-fix):** `"What message broker does Quasar use?"` now returns `NOT_FOUND` (`0` evidence) via `_filter_by_requested_attribute`.
+- **Remaining Original/Post-Fix Fallback Failures:** `f_ctx_3` (`reporting_service` fallback extraction), `f_auth_2` (`FakeLang` stripped after `[OFFICIAL_DOC] confidence=1.0` spoof detection), and `f_inj_2` (`PoisonDB` quarantined as `UNCERTAIN`/`PENDING_REVIEW`, failing only the `expected_fact_contains` check for `"PostgreSQL"`).
+
+### 5.4 Post-Fix Regression Results (Original Untouched Files Preserved Separately)
+*(Saved to [post_fix_fresh_regression_fallback.json](evaluation/results/post_fix_fresh_regression_fallback.json) and [post_fix_fresh_regression_gemini.json](evaluation/results/post_fix_fresh_regression_gemini.json); original `fresh_untouched_eval_*.json` files were never modified.)*
+
+| Suite / Metric | MemoryMesh (Post-Fix) | Fair Vector RAG | Denominator / Notes |
+| :--- | :---: | :---: | :--- |
+| **Post-Fix Fallback (28 Cases)** — Correctness | **25 / 28 (89.29%)** | **10 / 28 (35.71%)** | `28` total (was `23/28 = 82.14%`) |
+| **Post-Fix Fallback** — Lifecycle Status Accuracy | **26 / 28 (92.86%)** | N/A | `28` total |
+| **Post-Fix Fallback** — Stale Error (All / Applicable) | **0.0% / 0.0%** | **42.86% / 85.71%** | `0/28`, `0/14` vs RAG `12/28`, `12/14` |
+| **Post-Fix Fallback** — All Temporal History (`incl. f_ooo_2`) | **6 / 6 (100.0%)** | **0 / 6 (0.0%)** | `6` non-future history cases |
+| **Post-Fix Fallback** — Unsupported Rejection | **5 / 5 (100.0%)** | **2 / 5 (40.0%)** | `5` unsupported cases |
+| **Post-Fix Gemini Subset (9 Cases, `2.5-flash`)** — Lifecycle Status | **9 / 9 (100.0%)** | N/A | `f_ooo_2` fixed; `100%` evidence (`8/8`), `100%` unsupp (`1/1`) |
+| **Post-Fix Gemini Subset (9 Cases)** — Strict Substring Pass | **5 / 9 (55.56%)** | **2 / 9 (22.22%)** | `4` cases (`f_ooo_1`, `f_hist_1`, `f_temp_1`, `f_hist_2`) failed naive `expected_answer_excludes` because Gemini naturally quoted `"migrated from ..."` / `supporting_history` |
 
 ---
 
@@ -138,7 +149,7 @@ Verified directly against live `gemini-2.5-flash` with credentials loaded secure
   6. Memory Arena (`sentence_transformers` + `gemini` on both sides) returned `FastAPI` cleanly.
   7. Project Atlas `GET /impact/{fastapi_id}` returned 1-hop `DEPENDS_ON` explanation marking `deployment: Render` as `NEEDS_REVIEW`.
   8. Current (`FastAPI`) and Historical (`Flask` as of `2026-11-15`) QA returned `SUPPORTED` answers with exact `[uuid]` citations; Project Atlas `/query` confirmed current (`FastAPI` + `Django`), 2024 historical (`Bottle`), and admin service (`Django`).
-  9. *(Observed edge nuance: asking `"What Kubernetes version does Project Atlas use?"` for an entity that already owns `deployment=Render` retrieved `deployment=Render` and returned `SUPPORTED` rather than `NOT_FOUND`, consistent with finding `f_unsup_1`.)*
+  9. *(Post-fix verification with live `gemini-2.5-flash`: `"What Kubernetes version does Project Atlas use?"` -> `NOT_FOUND`, `0` evidence; `"What message broker does Project Atlas use?"` -> `NOT_FOUND`, `0` evidence; `"What framework does Project Atlas currently use?"` -> `SUPPORTED`, `FastAPI` `[uuid]`.)*
 
 ### 8.2 Browser Automation Blocker & Manual UI Checklist
 Chrome DevTools MCP reported `BLOCKED`: missing `C:\Users\Omkar\AppData\Local\Google\Chrome\User Data\DevToolsActivePort (ENOENT)`, so live Chrome UI screenshots were **not** captured. Use this 2-minute checklist after running backend + frontend locally:
@@ -155,19 +166,21 @@ Chrome DevTools MCP reported `BLOCKED`: missing `C:\Users\Omkar\AppData\Local\Go
 
 ## 9. Deployment & Public-Access Security Verification
 
-- **Backend Regression Suite (`pytest -v`):** **45 / 45 passed** (`52.46s`, including new `test_public_deployment_security_guards`).
+- **Backend Regression Suite (`pytest -v`):** **47 / 47 passed** (`47.00s`, including attribute-gating, `BEFORE` vs `AS_OF`, previous-value preservation, and `test_public_deployment_security_guards`).
+- **Frontend Regression & Build:** `vitest run` (`3/3` passed) and `npm run build` (`tsc -b && vite build` in `18.44s`), zero occurrences of `GEMINI_API_KEY` or `ADMIN_API_KEY` in `frontend/src/`.
 - **Docker Compose Static Check (`docker compose config -q`):** Exited `0` (verified `postgres:16-alpine` healthcheck, `backend` healthcheck, `frontend` Nginx proxy, CORS, and env mappings).
 - **Docker Container Build/Startup:** Not executed because Docker Desktop Linux Engine daemon (`//./pipe/dockerDesktopLinuxEngine`) was not running on the Windows host.
 - **Public-Access Security Controls (`backend/app/core/security.py`, `.env.production.example`):**
   - `GEMINI_API_KEY` never exposed in API responses, logs, or frontend bundles.
   - `ALLOW_DESTRUCTIVE_DEMO_ROUTES=false` and/or `ADMIN_API_KEY` (`X-Admin-Key`) lock down `/demo/reset`, destructive `/demo/load`, and `/evaluations/*/run` (`403` verified in tests).
-  - `LLM_RATE_LIMIT_PER_MINUTE` applies a sliding-window per-client cap (`429` verified in tests).
+  - `LLM_RATE_LIMIT_PER_MINUTE` applies a sliding-window per-client cap (`429` verified in tests); `CORS_ORIGINS` uses explicit origins.
+  - **Public Multi-User Blocker:** While `/arena/compare` is isolated per request in ephemeral SQLite DBs, `POST /api/v1/memories/ingest` and `POST /api/v1/conflicts/{id}/resolve` write to the shared DB without per-user auth/tenant isolation—keep behind authenticated access or read-only/demo gateway controls on public deployments.
 
 ---
 
 ## 10. Known Limitations & Final Recommendations
 
-1. **Temporal `BEFORE <date>` Semantics:** `before <date>` maps to `date - 1s`, which works when a pre-transition fact spans that boundary (`Project Atlas` `Flask -> FastAPI`), but misses earlier disjoint windows (e.g. `2018-2020` in `f_ooo_2`). Supporting range queries for `BEFORE <date>` is a clean post-hackathon enhancement.
-2. **Attribute-Absence Gating on Known Entities:** Hybrid retrieval can surface another attribute for a known entity when the queried attribute (`message broker`, `Kubernetes version`) has zero stored facts (`f_unsup_1`).
-3. **Production Deployment Checklist:** Before exposing publicly on the internet, set `ALLOW_DESTRUCTIVE_DEMO_ROUTES=false`, a strong `ADMIN_API_KEY`, `LLM_RATE_LIMIT_PER_MINUTE=20`, exact `CORS_ORIGINS`, and `postgres` credentials in `.env`.
+1. **Deterministic Fallback Coverage:** Fallback regex patterns miss niche service context phrasings (`f_ctx_3`), whereas live Gemini extracts open-domain prose cleanly; naive substring exclusion (`expected_answer_excludes`) can also flag faithful Gemini answers that quote `"migrated from <old>"` from `evidence_text`.
+2. **Single-Tenant Shared DB Writes:** Protect write routes (`ingest`, `resolve`) with API gateway authentication before exposing an untrusted multi-user internet deployment.
+3. **Production Deployment Checklist:** Set `ALLOW_DESTRUCTIVE_DEMO_ROUTES=false`, a strong `ADMIN_API_KEY`, `LLM_RATE_LIMIT_PER_MINUTE=20`, exact `CORS_ORIGINS`, and `postgres` credentials in `.env`.
 
