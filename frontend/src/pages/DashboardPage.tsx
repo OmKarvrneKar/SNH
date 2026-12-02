@@ -48,7 +48,7 @@ export function DashboardPage({ onSelectMemory }: DashboardPageProps) {
   };
 
   const loadDemoMutation = useMutation({
-    mutationFn: () => memoryApi.loadDemoDataset(),
+    mutationFn: (preserveExisting: boolean) => memoryApi.loadDemoDataset(preserveExisting),
     onSuccess: invalidateAll,
   });
 
@@ -90,7 +90,7 @@ export function DashboardPage({ onSelectMemory }: DashboardPageProps) {
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
           <button
-            onClick={() => loadDemoMutation.mutate()}
+            onClick={() => loadDemoMutation.mutate((summary?.total_memories ?? 0) > 0)}
             disabled={loadDemoMutation.isPending}
             className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-medium bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white transition-colors"
           >
@@ -99,10 +99,19 @@ export function DashboardPage({ onSelectMemory }: DashboardPageProps) {
             ) : (
               <Play className="w-3.5 h-3.5" />
             )}
-            Load Project Atlas Demo
+            {(summary?.total_memories ?? 0) > 0
+              ? "Seed Demo (Preserve Existing)"
+              : "Load Project Atlas Demo"}
           </button>
           <button
-            onClick={() => resetDemoMutation.mutate()}
+            onClick={() => {
+              if (
+                (summary?.total_memories ?? 0) === 0 ||
+                window.confirm("Clear all existing memories, sources, and conflicts in the database?")
+              ) {
+                resetDemoMutation.mutate();
+              }
+            }}
             disabled={resetDemoMutation.isPending}
             className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-zinc-800 hover:bg-zinc-700 disabled:opacity-60 text-zinc-200 border border-zinc-700 transition-colors"
           >
@@ -152,7 +161,7 @@ export function DashboardPage({ onSelectMemory }: DashboardPageProps) {
           </p>
           <div className="flex justify-center gap-3 pt-1">
             <button
-              onClick={() => loadDemoMutation.mutate()}
+              onClick={() => loadDemoMutation.mutate(false)}
               className="px-3.5 py-2 rounded-lg text-xs font-medium bg-indigo-600 hover:bg-indigo-500 text-white"
             >
               Load Project Atlas Demo
@@ -290,9 +299,18 @@ export function DashboardPage({ onSelectMemory }: DashboardPageProps) {
                 </li>
                 <li>
                   <Link to="/conflicts" className="text-indigo-300 hover:underline">
-                    Resolve the Node.js conflict
+                    Resolve conflicts
                   </Link>{" "}
-                  with full audit history
+                  and inspect{" "}
+                  <Link to="/impact" className="text-indigo-300 hover:underline">
+                    Impact Analysis
+                  </Link>
+                </li>
+                <li>
+                  <Link to="/arena" className="text-indigo-300 hover:underline">
+                    Compare Vector RAG vs MemoryMesh
+                  </Link>{" "}
+                  in Memory Arena
                 </li>
               </ol>
             </div>

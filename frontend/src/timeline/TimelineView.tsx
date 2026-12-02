@@ -33,6 +33,8 @@ export function TimelineView({ entries, onSelectMemory }: TimelineViewProps) {
             ? "bg-emerald-400 ring-emerald-500/30"
             : entry.status === "HISTORICAL"
             ? "bg-zinc-400 ring-zinc-600/30"
+            : entry.status === "NEEDS_REVIEW"
+            ? "bg-orange-400 ring-orange-500/30"
             : entry.status === "PENDING_REVIEW" || entry.status === "DISPUTED"
             ? "bg-amber-400 ring-amber-500/30"
             : "bg-rose-400 ring-rose-500/30";

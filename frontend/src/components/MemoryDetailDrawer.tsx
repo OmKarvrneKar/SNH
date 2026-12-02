@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { useNavigate } from "react-router-dom";
 import {
   AlertTriangle,
   ArrowRight,
@@ -6,10 +7,12 @@ import {
   FileText,
   GitBranch,
   Layers,
+  Network,
   ShieldCheck,
   X,
 } from "lucide-react";
 import { memoryApi } from "../services/api";
+import type { DecisionExplanationOut } from "../types/memory";
 import {
   ConfidenceMeter,
   MemoryStatusBadge,
@@ -31,6 +34,7 @@ export function MemoryDetailDrawer({
   onClose,
   onSelectMemory,
 }: MemoryDetailDrawerProps) {
+  const navigate = useNavigate();
   const { data, isLoading, isError, error } = useQuery({
     queryKey: ["memory-detail", memoryId],
     queryFn: () => memoryApi.getMemoryDetail(memoryId!),
@@ -92,6 +96,20 @@ export function MemoryDetailDrawer({
                 </div>
 
                 <div className="text-xl font-semibold text-zinc-100">{data.memory.value}</div>
+
+                <div className="flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      navigate(`/impact?memoryId=${data.memory.id}`);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-500/30 text-indigo-300"
+                  >
+                    <Network className="w-3.5 h-3.5" />
+                    Analyze Downstream Impact
+                  </button>
+                </div>
 
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 border-t border-zinc-800/80 text-xs">
                   <div>
@@ -255,33 +273,54 @@ export function MemoryDetailDrawer({
                     <AlertTriangle className="w-3.5 h-3.5" /> Associated Conflicts & Decisions ({data.conflicts.length})
                   </h3>
                   <div className="space-y-2">
-                    {data.conflicts.map((c) => (
-                      <div
-                        key={c.id}
-                        className="p-3 rounded-lg bg-zinc-900/50 border border-zinc-800 space-y-2 text-xs"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-2">
-                            <ResolutionBadge resolution={c.resolution} />
-                            <ResolutionStateBadge state={c.resolution_state} />
+                    {data.conflicts.map((c) => {
+                      const exp = (c.incoming_claim_json as { _decision_explanation?: DecisionExplanationOut })
+                        ?._decision_explanation;
+                      return (
+                        <div
+                          key={c.id}
+                          className="p-3 rounded-lg bg-zinc-900/50 border border-zinc-800 space-y-2 text-xs"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2">
+                              <ResolutionBadge resolution={c.resolution} />
+                              <ResolutionStateBadge state={c.resolution_state} />
+                            </div>
+                            <span className="text-zinc-500">{formatDateTime(c.created_at)}</span>
                           </div>
-                          <span className="text-zinc-500">{formatDateTime(c.created_at)}</span>
+                          <p className="text-zinc-300">{c.reasoning_summary}</p>
+                          {exp && (
+                            <div className="p-2.5 rounded bg-zinc-950/70 border border-zinc-800/80 space-y-1 text-[11px] text-zinc-300">
+                              <div className="font-mono">
+                                context={exp.context_comparison} · overlap=
+                                {exp.temporal_overlap === null || exp.temporal_overlap === undefined
+                                  ? "N/A"
+                                  : String(exp.temporal_overlap)}{" "}
+                                · {exp.state_transition}
+                              </div>
+                              <div className="font-mono text-zinc-400">
+                                heuristic confidence: ext={exp.confidence_components.extraction_confidence.toFixed(2)} × rel=
+                                {exp.confidence_components.source_reliability.toFixed(2)} × cert=
+                                {exp.confidence_components.certainty_multiplier.toFixed(2)} ={" "}
+                                {exp.confidence_components.effective_confidence.toFixed(2)} (uncalibrated)
+                              </div>
+                            </div>
+                          )}
+                          {c.rule_trace.length > 0 && (
+                            <div className="flex flex-wrap gap-1.5">
+                              {c.rule_trace.map((rule) => (
+                                <span
+                                  key={rule}
+                                  className="px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400 font-mono text-[10px]"
+                                >
+                                  {rule}
+                                </span>
+                              ))}
+                            </div>
+                          )}
                         </div>
-                        <p className="text-zinc-300">{c.reasoning_summary}</p>
-                        {c.rule_trace.length > 0 && (
-                          <div className="flex flex-wrap gap-1.5">
-                            {c.rule_trace.map((rule) => (
-                              <span
-                                key={rule}
-                                className="px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400 font-mono text-[10px]"
-                              >
-                                {rule}
-                              </span>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </section>
               )}

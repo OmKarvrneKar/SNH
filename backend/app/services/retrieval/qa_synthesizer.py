@@ -252,8 +252,15 @@ class GroundedQAService:
             others = ", ".join(f"{m.context_key}: {m.value} [{m.memory_id}]" for m in bundle.other_context_memories)
             answer_parts.append(f"Separately, distinct contexts record: {others}.")
 
-        # Disclose unresolved/pending conflicts without elevating them to current truth
+        # Disclose NEEDS_REVIEW on active memory or unresolved/pending conflicts without elevating unverified claims
         open_conflicts = [c for c in bundle.conflicts if c.resolution_state == ResolutionState.OPEN]
+        if top.status == MemoryStatus.NEEDS_REVIEW:
+            dep_note = next(
+                (c.reasoning_summary for c in open_conflicts if c.existing_memory_id == top.memory_id),
+                "An upstream dependency changed, so this memory is marked NEEDS_REVIEW.",
+            )
+            answer_parts.append(f"Review status: {top.status.value} ({dep_note}).")
+            limitations.append(f"Memory '{top.value}' is currently flagged NEEDS_REVIEW pending verification.")
         if bundle.target_conflict_memories or open_conflicts:
             conflict_vals = ", ".join(
                 f"{m.value} ({m.status.value}, [{m.memory_id}])" for m in bundle.target_conflict_memories
@@ -381,10 +388,14 @@ class GroundedQAService:
             )
 
         # General conflict status query without specific target value
-        if bundle.target_conflict_memories or bundle.conflicts:
-            conflict_desc = "; ".join(c.reasoning_summary for c in bundle.conflicts[:3])
+        if bundle.target_conflict_memories or bundle.conflicts or (
+            established is not None and established.status == MemoryStatus.NEEDS_REVIEW
+        ):
+            open_first = [c for c in bundle.conflicts if c.resolution_state == ResolutionState.OPEN]
+            display_conflicts = open_first or bundle.conflicts
+            conflict_desc = "; ".join(c.reasoning_summary for c in display_conflicts[:3])
             est_phrase = (
-                f"Established memory is {established.value} [{established.memory_id}]. "
+                f"Established memory is {established.value} (status={established.status.value}, [{established.memory_id}]). "
                 if established
                 else ""
             )

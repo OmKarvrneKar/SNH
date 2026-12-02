@@ -150,6 +150,45 @@ export interface NormalizedClaim {
   summary_text: string;
 }
 
+export interface MatchedMemoryRefOut {
+  memory_id: string;
+  value: string;
+  context_key: string;
+  status: MemoryStatus;
+  semantic_similarity: number;
+  valid_from?: string | null;
+  valid_to?: string | null;
+}
+
+export interface ConfidenceBreakdownOut {
+  extraction_confidence: number;
+  source_type: SourceType;
+  source_reliability: number;
+  certainty_level: CertaintyLevel;
+  certainty_multiplier: number;
+  effective_confidence: number;
+  is_calibrated: boolean;
+  calibration_note: string;
+}
+
+export interface DecisionExplanationOut {
+  matched_memories: MatchedMemoryRefOut[];
+  incoming_context_key: string;
+  target_context_key?: string | null;
+  context_comparison: string;
+  temporal_overlap?: boolean | null;
+  incoming_interval: string;
+  target_interval?: string | null;
+  confidence_components: ConfidenceBreakdownOut;
+  conflict_classification: ResolutionCategory;
+  rule_identifiers: string[];
+  state_transition: string;
+  created_relationships: string[];
+  evidence_reference: string;
+  source_name: string;
+  source_id: string;
+}
+
 export interface IngestDecisionOut {
   claim: NormalizedClaim;
   resolution: ResolutionCategory;
@@ -161,6 +200,7 @@ export interface IngestDecisionOut {
   effective_confidence: number;
   reasoning_summary: string;
   rule_trace: string[];
+  explanation?: DecisionExplanationOut | null;
 }
 
 export interface IngestRequest {
@@ -436,6 +476,195 @@ export interface EvaluationReport {
   category_breakdown: Record<string, { passed: number; total: number }>;
   failures: EvaluationCaseResult[];
   results: EvaluationCaseResult[];
+  limitations: string[];
+}
+
+export interface ArenaStatementInput {
+  text: string;
+  source_type: SourceType;
+  source_name: string;
+  reported_at?: string | null;
+  context_hint?: Record<string, string> | null;
+}
+
+export interface ArenaGroundTruth {
+  expected_answer_contains: string[];
+  expected_answer_excludes: string[];
+  expected_status?: AnswerStatus | null;
+  notes?: string | null;
+}
+
+export interface ArenaPresetScenario {
+  id: string;
+  title: string;
+  category: string;
+  description: string;
+  reference_date: string;
+  statements: ArenaStatementInput[];
+  question: string;
+  as_of?: string | null;
+  context?: Record<string, string> | null;
+  ground_truth: ArenaGroundTruth;
+}
+
+export interface ArenaCompareRequest {
+  statements: ArenaStatementInput[];
+  question: string;
+  as_of?: string | null;
+  context?: Record<string, string> | string | null;
+  reference_date?: string | null;
+  top_k?: number;
+  embedding_backend?: "sentence_transformers" | "hash";
+  ground_truth?: ArenaGroundTruth | null;
+}
+
+export interface BaselineRetrievedChunk {
+  chunk_index: number;
+  text: string;
+  source_type: SourceType;
+  source_name: string;
+  reported_at?: string | null;
+  similarity_score: number;
+}
+
+export interface CorrectnessResult {
+  evaluated: boolean;
+  passed?: boolean | null;
+  contains_matched: string[];
+  contains_missing: string[];
+  forbidden_found: string[];
+  status_matched?: boolean | null;
+}
+
+export interface ArenaCompareResponse {
+  question: string;
+  embedding_model: string;
+  embedding_backend: string;
+  top_k: number;
+  statements_count: number;
+  baseline_rag: {
+    answer: string;
+    generation_mode: string;
+    retrieved_chunks: BaselineRetrievedChunk[];
+    ingest_latency_ms: number;
+    query_latency_ms: number;
+    total_latency_ms: number;
+    correctness: CorrectnessResult;
+  };
+  memory_mesh: {
+    qa_response: QueryResponse;
+    ingest_results: IngestResponse[];
+    llm_provider_used: string;
+    ingest_latency_ms: number;
+    query_latency_ms: number;
+    total_latency_ms: number;
+    correctness: CorrectnessResult;
+  };
+  fairness_notes: string[];
+}
+
+export interface ImpactAffectedMemoryOut {
+  memory: MemoryOut;
+  hop_distance: number;
+  impact_type: "DIRECT" | "INDIRECT" | string;
+  dependency_path: string[];
+  dependency_certainty: "VERIFIED" | "UNVERIFIED" | string;
+  reason_for_review: string;
+  open_conflict_id?: string | null;
+}
+
+export interface ImpactAnalysisOut {
+  changed_memory: MemoryOut;
+  previous_value?: string | null;
+  previous_memory_id?: string | null;
+  new_value?: string | null;
+  new_memory_id?: string | null;
+  max_hops: number;
+  direct_count: number;
+  indirect_count: number;
+  affected_memories: ImpactAffectedMemoryOut[];
+  graph: GraphResponseOut;
+  notes: string[];
+}
+
+export interface ImpactPreviewRequest {
+  target_memory_id: string;
+  proposed_value: string;
+  max_hops?: number;
+}
+
+export interface AdvancedEvalCaseResult {
+  id: string;
+  scenario_id: string;
+  category: string;
+  question: string;
+  passed: boolean;
+  rag_passed: boolean;
+  expected_status: string;
+  actual_status: string;
+  expected_evidence: string[];
+  retrieved_evidence: string[];
+  precision: number;
+  recall: number;
+  provenance_ok: boolean;
+  stale_terms_leaked: string[];
+  rag_stale_terms_leaked: string[];
+  latency_ms: number;
+  rag_latency_ms: number;
+  actual_answer: string;
+  rag_answer: string;
+}
+
+export interface AdvancedEvaluationReport {
+  id?: string;
+  created_at?: string;
+  dataset_version: string;
+  embedding_backend: string;
+  llm_mode: string;
+  dataset_size: number;
+  status?: string;
+  reason?: string;
+  memory_mesh: {
+    passed_count: number;
+    failed_count: number;
+    metrics: {
+      overall_pass_rate: number;
+      current_state_accuracy: number;
+      historical_state_accuracy: number;
+      conflict_handling_accuracy: number;
+      context_separation_accuracy: number;
+      unsupported_answer_rate: number;
+      longmemeval_subset_accuracy: number;
+      stale_answer_error_rate: number;
+      evidence_accuracy: number;
+      retrieval_precision: number;
+      retrieval_recall: number;
+      avg_latency_ms: number;
+      p95_latency_ms: number;
+    };
+  };
+  baseline_vector_rag: {
+    passed_count: number;
+    failed_count: number;
+    metrics: {
+      overall_pass_rate: number;
+      current_state_accuracy: number;
+      historical_state_accuracy: number;
+      conflict_handling_accuracy: number;
+      context_separation_accuracy: number;
+      unsupported_answer_rate: number;
+      longmemeval_subset_accuracy: number;
+      stale_answer_error_rate: number;
+      avg_latency_ms: number;
+      p95_latency_ms: number;
+    };
+  };
+  category_breakdown: Record<
+    string,
+    { total: number; memory_mesh_passed: number; baseline_rag_passed: number }
+  >;
+  failures: AdvancedEvalCaseResult[];
+  results: AdvancedEvalCaseResult[];
   limitations: string[];
 }
 

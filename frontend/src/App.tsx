@@ -8,7 +8,9 @@ import { AskMemoryMeshPage } from "./pages/AskMemoryMeshPage";
 import { ConflictsPage } from "./pages/ConflictsPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { EvaluationPage } from "./pages/EvaluationPage";
+import { ImpactAnalysisPage } from "./pages/ImpactAnalysisPage";
 import { IngestPage } from "./pages/IngestPage";
+import { MemoryArenaPage } from "./pages/MemoryArenaPage";
 import { MemoryExplorerPage } from "./pages/MemoryExplorerPage";
 import { MemoryGraphPage } from "./pages/MemoryGraphPage";
 import { TimelinePage } from "./pages/TimelinePage";
@@ -38,6 +40,8 @@ export function App() {
               <Route path="/timeline" element={<TimelinePage onSelectMemory={setSelectedMemoryId} />} />
               <Route path="/conflicts" element={<ConflictsPage onSelectMemory={setSelectedMemoryId} />} />
               <Route path="/graph" element={<MemoryGraphPage onSelectMemory={setSelectedMemoryId} />} />
+              <Route path="/impact" element={<ImpactAnalysisPage onSelectMemory={setSelectedMemoryId} />} />
+              <Route path="/arena" element={<MemoryArenaPage />} />
               <Route path="/evaluation" element={<EvaluationPage />} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>

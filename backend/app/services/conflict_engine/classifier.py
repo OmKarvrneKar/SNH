@@ -173,7 +173,26 @@ def classify_conflict(
     cfg = thresholds or ConflictThresholds()
     trace: List[str] = []
 
-    # Gate 1: Untrusted / invalid source or non-hedged invalid extraction -> REJECT
+    # Gate 1: Untrusted / invalid source, contradictory temporal bounds, or weak extraction -> REJECT
+    if claim.valid_from is not None and claim.valid_to is not None:
+        vf_utc = ensure_utc(claim.valid_from)
+        vt_utc = ensure_utc(claim.valid_to)
+        if vf_utc is not None and vt_utc is not None and vf_utc >= vt_utc:
+            trace.extend(["GATE_1_CONTRADICTORY_TEMPORAL_INTERVAL", "OUTCOME_REJECT"])
+            return ClassificationDecision(
+                resolution=ResolutionCategory.REJECT,
+                resolution_state=ResolutionState.AUTO_RESOLVED,
+                detected_relationship="CONTRADICTORY_TEMPORAL_INTERVAL",
+                target_memory_id=same_context_active[0].id if same_context_active else None,
+                incoming_memory_status=None,
+                incoming_verification_status=VerificationStatus.REFUTED,
+                rule_trace=trace,
+                reasoning_summary=(
+                    f"Rejected claim '{claim.raw_value}': contradictory temporal interval "
+                    f"valid_from ({vf_utc.date().isoformat()}) >= valid_to ({vt_utc.date().isoformat()})."
+                ),
+            )
+
     if claim.source_reliability < cfg.reject_source_reliability_threshold:
         trace.extend(["GATE_1_SOURCE_RELIABILITY_LOW", "OUTCOME_REJECT"])
         return ClassificationDecision(
@@ -236,9 +255,11 @@ def classify_conflict(
                 ),
             )
 
-    # Gate 3: Hedged / uncertain claims NEVER overwrite or establish authoritative CURRENT truth -> REVIEW
+    # Gate 3: Hedged / uncertain / adversarial claims NEVER overwrite or establish authoritative CURRENT truth -> REVIEW
     if claim.certainty_level == CertaintyLevel.UNCERTAIN:
         target = _pick_primary_active_target(claim, same_context_active)
+        if any(p in {"PROMPT_INJECTION_ATTEMPT", "UNSUPPORTED_AUTHORITY_SPOOF"} for p in claim.hedging_phrases):
+            trace.append("ADVERSARIAL_INPUT_GUARDED")
         trace.extend(["HEDGING_OR_UNCERTAIN_CLAIM", "PRESERVE_EXISTING_CONFIRMED", "OUTCOME_REVIEW"])
         if target is not None:
             reason = (
@@ -353,6 +374,24 @@ def classify_conflict(
             reasoning_summary=(
                 f"Preserved current memory '{target.raw_value}' and queued future-dated claim '{claim.raw_value}' "
                 f"for review/activation on {claim.valid_from.date().isoformat() if claim.valid_from else 'scheduled date'}."
+            ),
+        )
+
+    # Prevent lower-reliability sources (e.g., chat=0.75) from auto-superseding high-confidence official facts
+    if claim.source_reliability < 0.80 and target.confidence >= 0.80:
+        trace.extend(["SAME_ENTITY_ATTR_CONTEXT", "SOURCE_AUTHORITY_INSUFFICIENT_TO_SUPERSEDE", "OUTCOME_REVIEW"])
+        return ClassificationDecision(
+            resolution=ResolutionCategory.REVIEW,
+            resolution_state=ResolutionState.OPEN,
+            detected_relationship="LOW_AUTHORITY_CONFLICT",
+            target_memory_id=target.id,
+            incoming_memory_status=MemoryStatus.PENDING_REVIEW,
+            incoming_verification_status=VerificationStatus.UNVERIFIED,
+            rule_trace=trace,
+            reasoning_summary=(
+                f"Preserved high-confidence memory '{target.raw_value}' ({target.confidence:.2f}) and routed "
+                f"'{claim.raw_value}' to REVIEW: source reliability ({claim.source_reliability:.2f}) is too low "
+                f"to automatically supersede confirmed truth."
             ),
         )
 

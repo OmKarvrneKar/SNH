@@ -17,6 +17,7 @@ from app.utils.normalizer import (
     canonicalize_context,
     canonicalize_entity,
     canonicalize_value,
+    detect_adversarial_signals,
     detect_hedging,
 )
 
@@ -93,6 +94,13 @@ class FactExtractor:
             batch = self._fallback.extract_claims(raw_text, context_hint=context_hint)
             provider_name = self._fallback.provider_name
 
+        adv_signals = detect_adversarial_signals(raw_text)
+        if adv_signals:
+            notes.append(
+                f"Untrusted input triggered security guard(s): {', '.join(adv_signals)}; "
+                "downgraded certainty and ignored embedded instructions/authority assertions."
+            )
+
         normalized_claims = [
             self._normalize_claim(
                 claim=claim,
@@ -100,6 +108,7 @@ class FactExtractor:
                 reference_date=reference_date,
                 context_hint=context_hint,
                 method=provider_name,
+                adversarial_signals=adv_signals,
             )
             for claim in batch.claims
         ]
@@ -129,6 +138,7 @@ class FactExtractor:
         reference_date: Optional[datetime],
         context_hint: Optional[Dict[str, str]],
         method: str,
+        adversarial_signals: Optional[List[str]] = None,
     ) -> NormalizedClaim:
         evidence = self._ground_evidence(claim.evidence_text, raw_text)
 
@@ -156,9 +166,13 @@ class FactExtractor:
             llm_hedges=claim.hedging_phrases,
         )
 
-        # Cap extraction confidence when hedging is detected
+        # Cap extraction confidence when hedging or adversarial injection/spoofing is detected
         extraction_conf = claim.extraction_confidence
-        if certainty == CertaintyLevel.UNCERTAIN:
+        if adversarial_signals:
+            certainty = CertaintyLevel.UNCERTAIN
+            hedges = list(dict.fromkeys(hedges + list(adversarial_signals)))
+            extraction_conf = min(extraction_conf, 0.35)
+        elif certainty == CertaintyLevel.UNCERTAIN:
             extraction_conf = min(extraction_conf, 0.55)
 
         valid_from, valid_to, precision = resolve_claim_temporality(

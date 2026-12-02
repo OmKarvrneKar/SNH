@@ -348,7 +348,7 @@ def test_demo_load_exposes_depends_on_graph_and_upstream_review_http(tmp_path):
         assert len(dep_edges) >= 2  # Render->Flask (historical link) and Render->FastAPI (propagated)
         assert all(e["relation_type"] == "DEPENDS_ON" for e in dep_edges)
 
-        open_conflicts = client.get("/api/v1/conflicts", params={"state": "OPEN"}).json()
+        open_conflicts = client.get("/api/v1/conflicts", params={"resolution_state": "OPEN"}).json()
         dep_alert = next(
             c for c in open_conflicts if c["detected_relationship"] == "UPSTREAM_DEPENDENCY_CHANGED"
         )
@@ -364,6 +364,28 @@ def test_demo_load_exposes_depends_on_graph_and_upstream_review_http(tmp_path):
         )
         assert resolve_res.status_code == 200
         assert resolve_res.json()["existing_memory"]["status"] == "CURRENT"
+
+        # Impact analysis endpoint & non-mutating preview
+        fastapi_id = load_res.json()["ingest_results"][2]["decisions"][0]["resulting_memory_id"]
+        exp = load_res.json()["ingest_results"][2]["decisions"][0]["explanation"]
+        assert exp is not None
+        assert exp["confidence_components"]["is_calibrated"] is False
+        assert "heuristic" in exp["confidence_components"]["calibration_note"].lower()
+        assert exp["context_comparison"] == "MATCH"
+
+        impact_res = client.get(f"/api/v1/impact/{fastapi_id}", params={"max_hops": 4})
+        assert impact_res.status_code == 200
+        imp = impact_res.json()
+        assert imp["previous_value"] == "Flask"
+        assert imp["new_value"] == "FastAPI"
+        assert imp["direct_count"] >= 1
+
+        preview_res = client.post(
+            "/api/v1/impact/preview",
+            json={"target_memory_id": fastapi_id, "proposed_value": "Litestar", "max_hops": 4},
+        )
+        assert preview_res.status_code == 200
+        assert preview_res.json()["affected_memories"][0]["memory"]["status"] == "CURRENT"  # Non-mutating!
 
     engine.dispose()
 

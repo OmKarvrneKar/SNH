@@ -241,10 +241,15 @@ class FallbackExtractor:
             subj = self._resolve_subject(mig_from_to.group("subj"), last_subject)
             old_val = mig_from_to.group("old")
             new_val = mig_from_to.group("new").strip()
+            inferred_attr = _infer_attribute_for_value(new_val)
+            if inferred_attr == "technology" and old_val:
+                old_attr = _infer_attribute_for_value(old_val.strip())
+                if old_attr != "technology":
+                    inferred_attr = old_attr
             return [
                 make_claim(
                     subj=subj,
-                    attr=_infer_attribute_for_value(new_val),
+                    attr=inferred_attr,
                     val=new_val,
                     previous_value=old_val.strip() if old_val else None,
                     is_transition=True,

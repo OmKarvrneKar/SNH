@@ -33,7 +33,7 @@ export function MemoryGraphPage({ onSelectMemory }: MemoryGraphPageProps) {
         <div>
           <h1 className="text-xl font-semibold text-zinc-100">Memory &amp; Provenance Graph</h1>
           <p className="text-xs text-zinc-400 mt-0.5">
-            Inspect entities, memories, sources, and typed relationships (SUPERSEDES, COEXISTS_WITH, CONFLICTS_WITH, SUPPORTS). Click any node to focus connections.
+            Inspect entities, memories, sources, and typed relationships (SUPERSEDES, COEXISTS_WITH, CONFLICTS_WITH, DEPENDS_ON, SUPPORTS). Click any node to focus connections.
           </p>
         </div>
 
@@ -186,6 +186,7 @@ export function MemoryGraphPage({ onSelectMemory }: MemoryGraphPageProps) {
                   <div className="text-indigo-400">─ SUPERSEDES</div>
                   <div className="text-teal-400">─ COEXISTS_WITH</div>
                   <div className="text-rose-400">─ CONFLICTS_WITH</div>
+                  <div className="text-amber-400">─ DEPENDS_ON</div>
                   <div className="text-sky-400">─ SUPPORTS</div>
                 </div>
               </div>

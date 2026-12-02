@@ -141,6 +141,54 @@ class MemoryOut(BaseModel):
     provenances: List[ProvenanceOut] = Field(default_factory=list)
 
 
+class MatchedMemoryRefOut(BaseModel):
+    """Compact summary of an existing candidate memory evaluated during conflict resolution."""
+
+    memory_id: str
+    value: str
+    context_key: str
+    status: MemoryStatus
+    semantic_similarity: float = 0.0
+    valid_from: Optional[datetime] = None
+    valid_to: Optional[datetime] = None
+
+
+class ConfidenceBreakdownOut(BaseModel):
+    """Heuristic confidence components (explicitly uncalibrated)."""
+
+    extraction_confidence: float
+    source_type: SourceType
+    source_reliability: float
+    certainty_level: CertaintyLevel
+    certainty_multiplier: float
+    effective_confidence: float
+    is_calibrated: bool = False
+    calibration_note: str = (
+        "Heuristic score = clamp(extraction_confidence * source_reliability * certainty_multiplier); "
+        "not statistically calibrated."
+    )
+
+
+class DecisionExplanationOut(BaseModel):
+    """Structured explainability trace derived strictly from deterministic rules and recorded evidence."""
+
+    matched_memories: List[MatchedMemoryRefOut] = Field(default_factory=list)
+    incoming_context_key: str
+    target_context_key: Optional[str] = None
+    context_comparison: str  # MATCH | DISTINCT_CONTEXT | NO_EXISTING
+    temporal_overlap: Optional[bool] = None
+    incoming_interval: str
+    target_interval: Optional[str] = None
+    confidence_components: ConfidenceBreakdownOut
+    conflict_classification: ResolutionCategory
+    rule_identifiers: List[str] = Field(default_factory=list)
+    state_transition: str
+    created_relationships: List[str] = Field(default_factory=list)
+    evidence_reference: str
+    source_name: str
+    source_id: str
+
+
 class IngestDecisionOut(BaseModel):
     """Decision record explaining how an incoming claim was resolved."""
 
@@ -154,6 +202,7 @@ class IngestDecisionOut(BaseModel):
     effective_confidence: float
     reasoning_summary: str
     rule_trace: List[str] = Field(default_factory=list)
+    explanation: Optional[DecisionExplanationOut] = None
 
 
 class IngestResponse(BaseModel):

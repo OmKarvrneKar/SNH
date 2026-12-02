@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session, joinedload
 
 from app.api.routes.memories import get_ingestion_service
+from app.api.serializers import serialize_memory
 from app.core.enums import MemoryStatus, RelationType, ResolutionState
 from app.database.session import get_db
 from app.models.memory import (
@@ -28,11 +29,15 @@ from app.schemas.insights import (
     GraphEdgeOut,
     GraphNodeOut,
     GraphResponseOut,
+    ImpactAffectedMemoryOut,
+    ImpactAnalysisOut,
+    ImpactPreviewRequest,
     RecentActivityOut,
     TimelineEntryOut,
     TimelineResponseOut,
 )
 from app.schemas.memory import IngestRequest
+from app.services.conflict_engine.dependency_tracker import collect_impact_traversal
 from app.services.conflict_engine.ingestion import IngestionService
 from app.services.temporal.validity import ensure_utc
 from app.utils.normalizer import slugify
@@ -43,6 +48,7 @@ DEMO_REFERENCE_DATE = datetime(2026, 12, 1, 12, 0, 0, tzinfo=timezone.utc)
 REPO_ROOT = Path(__file__).resolve().parents[4]
 EVAL_DIR = REPO_ROOT / "evaluation"
 LATEST_EVAL_PATH = EVAL_DIR / "results" / "milestone3_eval_latest.json"
+LATEST_ADVANCED_EVAL_PATH = EVAL_DIR / "results" / "advanced_eval_latest.json"
 
 
 def _build_dashboard_summary(db: Session) -> DashboardSummaryOut:
@@ -367,6 +373,82 @@ def trigger_evaluation_run(
     }
 
 
+def _import_advanced_eval_runner():
+    if str(EVAL_DIR) not in sys.path:
+        sys.path.insert(0, str(EVAL_DIR))
+    from run_advanced_evaluation import run_advanced_evaluation
+
+    return run_advanced_evaluation
+
+
+@router.get("/evaluations/advanced/latest")
+def get_latest_advanced_evaluation(db: Session = Depends(get_db)) -> Dict[str, Any]:
+    """Return the latest 72-case held-out MemoryMesh vs Vector RAG evaluation report."""
+    latest_row = (
+        db.query(EvaluationRun)
+        .filter(EvaluationRun.run_name == "snh_advanced_heldout_eval")
+        .order_by(EvaluationRun.created_at.desc())
+        .first()
+    )
+    if latest_row is not None:
+        return {
+            "id": latest_row.id,
+            "run_name": latest_row.run_name,
+            "dataset_version": latest_row.dataset_version,
+            "provider_name": latest_row.provider_name,
+            "created_at": latest_row.created_at.isoformat(),
+            **latest_row.metrics_json,
+            "results": latest_row.results_json,
+        }
+
+    if LATEST_ADVANCED_EVAL_PATH.exists():
+        return json.loads(LATEST_ADVANCED_EVAL_PATH.read_text(encoding="utf-8"))
+
+    raise HTTPException(
+        status_code=404,
+        detail="No advanced evaluation report found yet. Trigger POST /api/v1/evaluations/advanced/run first.",
+    )
+
+
+@router.post("/evaluations/advanced/run")
+def trigger_advanced_evaluation_run(
+    embedding_backend: str = Query(default="sentence_transformers"),
+    llm_mode: str = Query(default="fallback"),
+    db: Session = Depends(get_db),
+) -> Dict[str, Any]:
+    """Run the 72-case held-out benchmark comparing MemoryMesh vs Conventional Vector RAG."""
+    runner = _import_advanced_eval_runner()
+    report = runner(embedding_backend=embedding_backend, llm_mode=llm_mode, save_report=(llm_mode == "fallback"))
+    if report.get("status") == "skipped_no_credentials":
+        return report
+
+    run_record = EvaluationRun(
+        run_name="snh_advanced_heldout_eval",
+        dataset_version=report["dataset_version"],
+        provider_name=f"{report['embedding_backend']}:{report['llm_mode']}",
+        metrics_json={
+            "embedding_backend": report["embedding_backend"],
+            "llm_mode": report["llm_mode"],
+            "dataset_size": report["dataset_size"],
+            "memory_mesh": report["memory_mesh"],
+            "baseline_vector_rag": report["baseline_vector_rag"],
+            "category_breakdown": report["category_breakdown"],
+            "failures": report["failures"],
+            "limitations": report["limitations"],
+        },
+        results_json=report["results"],
+    )
+    db.add(run_record)
+    db.commit()
+    db.refresh(run_record)
+
+    return {
+        "id": run_record.id,
+        "created_at": run_record.created_at.isoformat(),
+        **report,
+    }
+
+
 def _clear_memory_tables(db: Session) -> None:
     db.query(ConflictRecord).delete()
     db.query(MemoryRelationship).delete()
@@ -386,11 +468,13 @@ def reset_demo_database(db: Session = Depends(get_db)) -> DashboardSummaryOut:
 
 @router.post("/demo/load", response_model=DemoLoadResponse)
 def load_project_atlas_demo(
+    preserve_existing: bool = Query(default=False),
     db: Session = Depends(get_db),
     service: IngestionService = Depends(get_ingestion_service),
 ) -> DemoLoadResponse:
-    """Reset memory tables and ingest the full Project Atlas demo dataset through the real pipeline."""
-    _clear_memory_tables(db)
+    """Ingest the Project Atlas demo dataset through the real pipeline (optionally preserving existing data)."""
+    if not preserve_existing:
+        _clear_memory_tables(db)
 
     demo_events = [
         ("Project Atlas used Bottle from 2024 to 2025.", "official_doc", "legacy_archive"),
@@ -419,4 +503,239 @@ def load_project_atlas_demo(
         events_ingested=len(ingest_results),
         summary=_build_dashboard_summary(db),
         ingest_results=ingest_results,
+    )
+
+
+def _build_impact_response(
+    db: Session,
+    target_mem: Memory,
+    max_hops: int,
+    preview_proposed_value: Optional[str] = None,
+) -> ImpactAnalysisOut:
+    """Assemble bounded impact analysis and focused subgraph without mutating DB state."""
+    supersedes_out = (
+        db.query(MemoryRelationship)
+        .filter(
+            MemoryRelationship.source_memory_id == target_mem.id,
+            MemoryRelationship.relation_type == RelationType.SUPERSEDES,
+        )
+        .first()
+    )
+    superseded_by_in = (
+        db.query(MemoryRelationship)
+        .filter(
+            MemoryRelationship.target_memory_id == target_mem.id,
+            MemoryRelationship.relation_type == RelationType.SUPERSEDES,
+        )
+        .first()
+    )
+
+    prev_mem: Optional[Memory] = db.get(Memory, supersedes_out.target_memory_id) if supersedes_out else None
+    next_mem: Optional[Memory] = db.get(Memory, superseded_by_in.source_memory_id) if superseded_by_in else None
+
+    if preview_proposed_value is not None:
+        previous_value = target_mem.value
+        previous_memory_id = target_mem.id
+        new_value = preview_proposed_value
+        new_memory_id = None
+        seed_ids = [target_mem.id]
+    elif prev_mem is not None:
+        previous_value = prev_mem.value
+        previous_memory_id = prev_mem.id
+        new_value = target_mem.value
+        new_memory_id = target_mem.id
+        seed_ids = [target_mem.id, prev_mem.id]
+    elif next_mem is not None:
+        previous_value = target_mem.value
+        previous_memory_id = target_mem.id
+        new_value = next_mem.value
+        new_memory_id = next_mem.id
+        seed_ids = [target_mem.id, next_mem.id]
+    else:
+        previous_value = target_mem.value
+        previous_memory_id = target_mem.id
+        new_value = None
+        new_memory_id = None
+        seed_ids = [target_mem.id]
+
+    hits, traversed_ids, truncated = collect_impact_traversal(
+        db=db,
+        seed_memory_ids=seed_ids,
+        max_hops=max_hops,
+        include_non_active=(preview_proposed_value is None),
+    )
+
+    affected_out: List[ImpactAffectedMemoryOut] = []
+    for hit in hits:
+        reason = hit.reason_for_review
+        if preview_proposed_value is not None and not hit.open_conflict_id:
+            reason = (
+                f"Preview: changing {target_mem.attribute} from '{target_mem.value}' to '{preview_proposed_value}' "
+                f"would flag '{hit.memory.value}' as NEEDS_REVIEW via {' -> '.join(hit.dependency_path)}."
+            )
+        affected_out.append(
+            ImpactAffectedMemoryOut(
+                memory=serialize_memory(hit.memory),
+                hop_distance=hit.hop_distance,
+                impact_type="DIRECT" if hit.hop_distance == 1 else "INDIRECT",
+                dependency_path=hit.dependency_path,
+                dependency_certainty=hit.dependency_certainty,
+                reason_for_review=reason,
+                open_conflict_id=hit.open_conflict_id,
+            )
+        )
+
+    # Build focused subgraph with entity, seeds, impacted nodes, and provenance sources
+    subgraph_ids = set(seed_ids) | traversed_ids
+    sub_memories = (
+        db.query(Memory)
+        .options(
+            joinedload(Memory.entity),
+            joinedload(Memory.provenances).joinedload(MemoryProvenance.source),
+        )
+        .filter(Memory.id.in_(subgraph_ids))
+        .all()
+    )
+
+    nodes: List[GraphNodeOut] = [
+        GraphNodeOut(
+            id=f"entity:{target_mem.entity.id}",
+            node_type="entity",
+            label=target_mem.entity.display_name,
+            subtitle=target_mem.entity.entity_type.value,
+            metadata={"canonical_name": target_mem.entity.canonical_name},
+        )
+    ]
+    edges: List[GraphEdgeOut] = []
+    seen_sources: Dict[str, Source] = {}
+
+    for m in sub_memories:
+        mem_node_id = f"memory:{m.id}"
+        nodes.append(
+            GraphNodeOut(
+                id=mem_node_id,
+                node_type="memory",
+                label=f"{m.attribute}: {m.value}",
+                subtitle=m.context_key,
+                status=m.status.value,
+                verification_status=m.verification_status.value,
+                context_key=m.context_key,
+                confidence=m.confidence,
+                metadata={"memory_id": m.id, "evidence_text": m.evidence_text},
+            )
+        )
+        for prov in m.provenances:
+            src = prov.source
+            if src is None:
+                continue
+            if src.id not in seen_sources:
+                seen_sources[src.id] = src
+                nodes.append(
+                    GraphNodeOut(
+                        id=f"source:{src.id}",
+                        node_type="source",
+                        label=src.source_name,
+                        subtitle=src.source_type.value,
+                        confidence=src.reliability_score,
+                        metadata={"source_id": src.id},
+                    )
+                )
+            edges.append(
+                GraphEdgeOut(
+                    id=f"edge:prov:{prov.id}",
+                    source=f"source:{src.id}",
+                    target=mem_node_id,
+                    relation_type=RelationType.SUPPORTS.value,
+                    metadata={"evidence_text": prov.evidence_text},
+                )
+            )
+
+    sub_rels = (
+        db.query(MemoryRelationship)
+        .filter(
+            MemoryRelationship.source_memory_id.in_(subgraph_ids),
+            MemoryRelationship.target_memory_id.in_(subgraph_ids),
+        )
+        .all()
+    )
+    for rel in sub_rels:
+        edges.append(
+            GraphEdgeOut(
+                id=f"edge:rel:{rel.id}",
+                source=f"memory:{rel.source_memory_id}",
+                target=f"memory:{rel.target_memory_id}",
+                relation_type=rel.relation_type.value,
+                metadata=dict(rel.metadata_json or {}),
+            )
+        )
+
+    notes: List[str] = []
+    if truncated:
+        notes.append(f"Traversal stopped at bounded max_hops={max_hops}; deeper dependencies may exist.")
+    if any(a.dependency_certainty == "UNVERIFIED" for a in affected_out):
+        notes.append("One or more dependency edges/nodes are UNVERIFIED and are not treated as confirmed dependencies.")
+
+    return ImpactAnalysisOut(
+        changed_memory=serialize_memory(target_mem),
+        previous_value=previous_value,
+        previous_memory_id=previous_memory_id,
+        new_value=new_value,
+        new_memory_id=new_memory_id,
+        max_hops=max_hops,
+        direct_count=sum(1 for a in affected_out if a.impact_type == "DIRECT"),
+        indirect_count=sum(1 for a in affected_out if a.impact_type == "INDIRECT"),
+        affected_memories=affected_out,
+        graph=GraphResponseOut(
+            entities=[EntityOptionOut(canonical_name=target_mem.entity.canonical_name, display_name=target_mem.entity.display_name)],
+            selected_entity=target_mem.entity.canonical_name,
+            nodes=nodes,
+            edges=edges,
+        ),
+        notes=notes,
+    )
+
+
+@router.get("/impact/{memory_id}", response_model=ImpactAnalysisOut)
+def get_memory_impact_analysis(
+    memory_id: str,
+    max_hops: int = Query(default=4, ge=1, le=8),
+    db: Session = Depends(get_db),
+) -> ImpactAnalysisOut:
+    """Analyze direct and bounded indirect downstream impact of a memory change."""
+    target_mem = (
+        db.query(Memory)
+        .options(
+            joinedload(Memory.entity),
+            joinedload(Memory.provenances).joinedload(MemoryProvenance.source),
+        )
+        .filter(Memory.id == memory_id)
+        .first()
+    )
+    if target_mem is None:
+        raise HTTPException(status_code=404, detail=f"Memory '{memory_id}' not found.")
+    return _build_impact_response(db=db, target_mem=target_mem, max_hops=max_hops)
+
+
+@router.post("/impact/preview", response_model=ImpactAnalysisOut)
+def preview_memory_impact(
+    payload: ImpactPreviewRequest,
+    db: Session = Depends(get_db),
+) -> ImpactAnalysisOut:
+    """Non-mutating preview of downstream memories that would enter NEEDS_REVIEW if a memory changed."""
+    target_mem = (
+        db.query(Memory)
+        .options(
+            joinedload(Memory.entity),
+            joinedload(Memory.provenances).joinedload(MemoryProvenance.source),
+        )
+        .filter(Memory.id == payload.target_memory_id)
+        .first()
+    )
+    if target_mem is None:
+        raise HTTPException(status_code=404, detail=f"Memory '{payload.target_memory_id}' not found.")
+    return _build_impact_response(
+        db=db,
+        target_mem=target_mem,
+        max_hops=payload.max_hops,
+        preview_proposed_value=payload.proposed_value,
     )

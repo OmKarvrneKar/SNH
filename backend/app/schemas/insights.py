@@ -118,3 +118,40 @@ class DemoLoadResponse(BaseModel):
     summary: DashboardSummaryOut
     ingest_results: List[IngestResponse] = Field(default_factory=list)
 
+
+class ImpactAffectedMemoryOut(BaseModel):
+    """Single downstream memory impacted by a memory change."""
+
+    memory: MemoryOut
+    hop_distance: int
+    impact_type: str  # DIRECT | INDIRECT
+    dependency_path: List[str] = Field(default_factory=list)
+    dependency_certainty: str  # VERIFIED | UNVERIFIED
+    reason_for_review: str
+    open_conflict_id: Optional[str] = None
+
+
+class ImpactAnalysisOut(BaseModel):
+    """Full impact analysis for a changed or selected memory."""
+
+    changed_memory: MemoryOut
+    previous_value: Optional[str] = None
+    previous_memory_id: Optional[str] = None
+    new_value: Optional[str] = None
+    new_memory_id: Optional[str] = None
+    max_hops: int
+    direct_count: int
+    indirect_count: int
+    affected_memories: List[ImpactAffectedMemoryOut] = Field(default_factory=list)
+    graph: GraphResponseOut
+    notes: List[str] = Field(default_factory=list)
+
+
+class ImpactPreviewRequest(BaseModel):
+    """Non-mutating impact preview request before accepting a change."""
+
+    target_memory_id: str
+    proposed_value: str = Field(min_length=1, max_length=500)
+    max_hops: int = Field(default=4, ge=1, le=8)
+
+

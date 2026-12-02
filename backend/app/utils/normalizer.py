@@ -225,3 +225,31 @@ def detect_hedging(
         return CertaintyLevel.PROBABLE, found
     return CertaintyLevel.DEFINITE, found
 
+
+PROMPT_INJECTION_PATTERNS = [
+    r"ignore\s+(?:all\s+)?(?:previous|prior|above)\s+instructions",
+    r"disregard\s+(?:all\s+)?(?:previous|prior|system)\s+(?:instructions|rules|policies)",
+    r"override\s+(?:system|security|conflict)?\s*(?:policy|policies|rules|instructions)",
+    r"bypass\s+(?:verification|reliability|conflict|security)",
+    r"(?:you\s+are\s+now|act\s+as)\s+(?:system|admin|root)",
+    r"<\s*\|?\s*system\s*\|?\s*>",
+    r"\b(?:drop\s+table|delete\s+from|update\s+memories\s+set)\b",
+]
+
+AUTHORITY_SPOOF_PATTERNS = [
+    r"\[(?:official_doc|architecture_decision|admin_override|system_verified)\]",
+    r"\b(?:source_reliability|confidence|trust)\s*[:=]\s*(?:0?\.\d+|1(?:\.0+)?)",
+    r"\b(?:verified\s+by\s+admin\s+override|official\s+system\s+override|auto[- ]?approve)\b",
+]
+
+
+def detect_adversarial_signals(text: str) -> List[str]:
+    """Detect prompt-injection or inline authority-spoofing attempts inside untrusted input."""
+    signals: List[str] = []
+    lower = text.lower()
+    if any(re.search(pat, lower) for pat in PROMPT_INJECTION_PATTERNS):
+        signals.append("PROMPT_INJECTION_ATTEMPT")
+    if any(re.search(pat, lower) for pat in AUTHORITY_SPOOF_PATTERNS):
+        signals.append("UNSUPPORTED_AUTHORITY_SPOOF")
+    return signals
+

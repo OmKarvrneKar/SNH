@@ -27,7 +27,7 @@ from app.utils.normalizer import (
 STOP_ENTITY_TOKENS = {
     "what", "which", "who", "where", "when", "why", "how", "does", "do", "did",
     "is", "are", "was", "were", "will", "currently", "now", "use", "using", "used",
-    "tell", "show", "give", "list", "please", "can", "could", "would", "me",
+    "tell", "show", "give", "list", "please", "can", "could", "would", "me", "help",
     "something", "anything", "everything", "nothing",
     "the", "a", "an", "for", "of", "in", "on", "at", "to", "from", "before", "after",
     "between", "and", "or", "with", "about", "evidence", "supports", "support",
@@ -135,17 +135,50 @@ def _detect_entity_and_context(
         if env_m:
             ctx_json["environment"] = env_m.group("env").lower()
 
-    # Check "<Project> <subservice> service" (e.g. "Atlas admin service")
+    # Check "<Project/Entity> <subservice> service" (e.g. "Atlas admin service", "Cortex billing service")
     svc_m = SERVICE_PHRASE_RE.search(question)
     if svc_m:
         svc_phrase = svc_m.group("svc").strip()
-        if "service" not in ctx_json:
-            _, normalized_svc = canonicalize_context({"service": svc_phrase})
-            ctx_json.update(normalized_svc)
         if svc_m.group("proj"):
+            if "service" not in ctx_json:
+                _, normalized_svc = canonicalize_context({"service": svc_phrase})
+                ctx_json.update(normalized_svc)
             canon, disp, _, _ = canonicalize_entity(svc_m.group("proj"))
             final_key, final_json = canonicalize_context(ctx_json)
             return canon, disp, (final_key if final_json else None), final_json
+
+        # General entity-prefix split when svc_phrase is "<Entity> <subservice> service"
+        svc_tokens = svc_phrase.split()
+        if len(svc_tokens) >= 3 and svc_tokens[-1].lower() == "service":
+            lead_token = svc_tokens[0]
+            sub_svc = " ".join(svc_tokens[1:])
+            matched_ent: Optional[Entity] = None
+            if db is not None:
+                for ent in db.query(Entity).all():
+                    names = {ent.display_name.lower(), ent.canonical_name.lower()} | {
+                        a.lower() for a in (ent.aliases_json or [])
+                    }
+                    if lead_token.lower() in names:
+                        matched_ent = ent
+                        break
+            if matched_ent is not None or (
+                lead_token[0].isupper()
+                and lead_token.lower() not in STOP_ENTITY_TOKENS
+                and lead_token.lower() not in {"internal", "admin", "auth", "billing", "main", "core", "user", "payment"}
+            ):
+                if "service" not in ctx_json:
+                    _, normalized_svc = canonicalize_context({"service": sub_svc})
+                    ctx_json.update(normalized_svc)
+                if matched_ent is not None:
+                    canon, disp = matched_ent.canonical_name, matched_ent.display_name
+                else:
+                    canon, disp, _, _ = canonicalize_entity(lead_token)
+                final_key, final_json = canonicalize_context(ctx_json)
+                return canon, disp, (final_key if final_json else None), final_json
+
+        if "service" not in ctx_json:
+            _, normalized_svc = canonicalize_context({"service": svc_phrase})
+            ctx_json.update(normalized_svc)
 
     # Match against existing entities stored in database (display_name, canonical_name, aliases)
     if db is not None:
@@ -284,9 +317,10 @@ class QueryUnderstandingService:
             intent = QueryIntent.COMPARISON
         elif asks_for_evidence:
             intent = QueryIntent.SOURCE_LOOKUP
-        elif re.search(r"\b(?:why\s+wasn'?t|not\s+accepted|conflict|dispute|pending|uncertain|unverified)\b", lower) or (
-            re.match(r"^(?:does|is)\b", lower) and target_value is not None
-        ):
+        elif re.search(
+            r"\b(?:why\s+wasn'?t|not\s+accepted|conflicts?|disputes?|pending|review\s+alerts?|needs_review|uncertain|unverified)\b",
+            lower,
+        ) or (re.match(r"^(?:does|is)\b", lower) and target_value is not None):
             intent = QueryIntent.CONFLICT_STATUS
         elif asks_for_explanation:
             intent = QueryIntent.EXPLANATION

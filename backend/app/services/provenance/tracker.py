@@ -105,3 +105,23 @@ def add_provenance_if_absent(
     db.flush()
     return True
 
+
+def has_source_identity_corroboration(
+    db: Session,
+    memory_id: str,
+    source_type: SourceType,
+    source_name: str,
+) -> bool:
+    """Return True if this (source_type, source_name) already corroborated this memory (anti-inflation guard)."""
+    existing = (
+        db.query(MemoryProvenance)
+        .join(Source, MemoryProvenance.source_id == Source.id)
+        .filter(
+            MemoryProvenance.memory_id == memory_id,
+            Source.source_type == source_type,
+            Source.source_name == source_name,
+        )
+        .first()
+    )
+    return existing is not None
+

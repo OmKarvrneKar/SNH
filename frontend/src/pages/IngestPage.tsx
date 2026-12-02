@@ -61,7 +61,7 @@ export function IngestPage({ onSelectMemory }: IngestPageProps) {
   const [sourceName, setSourceName] = useState("manual_console");
   const [contextKey, setContextKey] = useState("");
   const [contextValue, setContextValue] = useState("");
-  const [referenceDate, setReferenceDate] = useState("2026-12-01");
+  const [referenceDate, setReferenceDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [result, setResult] = useState<IngestResponse | null>(null);
 
   const ingestMutation = useMutation({
@@ -314,6 +314,74 @@ export function IngestPage({ onSelectMemory }: IngestPageProps) {
                   </div>
 
                   <p className="text-xs text-zinc-300 leading-relaxed">{dec.reasoning_summary}</p>
+
+                  {dec.explanation && (
+                    <div className="p-3 rounded-lg bg-zinc-950/60 border border-zinc-800/80 space-y-2.5 text-xs">
+                      <div className="text-[11px] uppercase tracking-wider text-indigo-300 font-semibold">
+                        Explainable Decision Trace
+                      </div>
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                        <div>
+                          <span className="text-zinc-500 block">Context &amp; Temporal Check</span>
+                          <span className="font-mono text-zinc-200">
+                            {dec.explanation.context_comparison}
+                          </span>
+                          <span className="block text-zinc-400">
+                            overlap:{" "}
+                            {dec.explanation.temporal_overlap === null ||
+                            dec.explanation.temporal_overlap === undefined
+                              ? "N/A"
+                              : dec.explanation.temporal_overlap
+                              ? "Yes"
+                              : "No"}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-zinc-500 block">State Transition</span>
+                          <span className="text-zinc-200">{dec.explanation.state_transition}</span>
+                          {dec.explanation.created_relationships.length > 0 && (
+                            <span className="block font-mono text-[11px] text-indigo-300 mt-0.5">
+                              {dec.explanation.created_relationships.join(", ")}
+                            </span>
+                          )}
+                        </div>
+                        <div>
+                          <span className="text-zinc-500 block">
+                            Heuristic Confidence Components
+                          </span>
+                          <span className="font-mono text-zinc-200">
+                            ext={dec.explanation.confidence_components.extraction_confidence.toFixed(2)} × rel=
+                            {dec.explanation.confidence_components.source_reliability.toFixed(2)} × cert=
+                            {dec.explanation.confidence_components.certainty_multiplier.toFixed(2)} ={" "}
+                            {dec.explanation.confidence_components.effective_confidence.toFixed(2)}
+                          </span>
+                          <span className="block text-[10px] text-zinc-500 mt-0.5">
+                            {dec.explanation.confidence_components.calibration_note}
+                          </span>
+                        </div>
+                      </div>
+
+                      {dec.explanation.matched_memories.length > 0 && (
+                        <div className="pt-2 border-t border-zinc-800/70">
+                          <span className="text-zinc-500 block mb-1">
+                            Matched Existing Candidates ({dec.explanation.matched_memories.length})
+                          </span>
+                          <div className="flex flex-wrap gap-1.5">
+                            {dec.explanation.matched_memories.map((m) => (
+                              <button
+                                key={m.memory_id}
+                                type="button"
+                                onClick={() => onSelectMemory(m.memory_id)}
+                                className="px-2 py-0.5 rounded bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-[11px] font-mono text-zinc-300"
+                              >
+                                {m.value} ({m.context_key}, {m.status}, sim={m.semantic_similarity.toFixed(2)})
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
 
                   <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
                     <div className="flex flex-wrap gap-1.5">

@@ -8,6 +8,7 @@ if str(EVAL_DIR) not in sys.path:
     sys.path.insert(0, str(EVAL_DIR))
 
 from run_evaluation import run_retrieval_evaluation
+from run_advanced_evaluation import run_advanced_evaluation
 
 
 def test_retrieval_qa_evaluation_suite():
@@ -26,4 +27,24 @@ def test_retrieval_qa_evaluation_suite():
     assert metrics["provenance_accuracy"] == 1.0
     assert metrics["unsupported_rejection_rate"] == 1.0
     assert metrics["avg_latency_ms"] >= 0.0
+
+
+from app.core.config import get_settings
+
+
+def test_advanced_heldout_evaluation_suite_and_gemini_skip():
+    """Verify the 72-case held-out benchmark runs cleanly and skips Gemini honestly without credentials."""
+    report = run_advanced_evaluation(
+        embedding_backend="hash",
+        llm_mode="fallback",
+        save_report=False,
+    )
+    assert report["dataset_size"] == 72
+    assert report["memory_mesh"]["passed_count"] == 72
+    assert report["memory_mesh"]["metrics"]["stale_answer_error_rate"] == 0.0
+    assert report["baseline_vector_rag"]["passed_count"] < report["memory_mesh"]["passed_count"]
+
+    if not get_settings().gemini_api_key.strip():
+        gemini_skipped = run_advanced_evaluation(embedding_backend="hash", llm_mode="gemini", save_report=False)
+        assert gemini_skipped["status"] == "skipped_no_credentials"
 

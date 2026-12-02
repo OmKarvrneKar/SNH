@@ -1,4 +1,8 @@
 import type {
+  AdvancedEvaluationReport,
+  ArenaCompareRequest,
+  ArenaCompareResponse,
+  ArenaPresetScenario,
   ConflictDetailOut,
   ConflictRecordOut,
   ConflictResolveRequest,
@@ -8,6 +12,8 @@ import type {
   EvaluationReport,
   GraphResponseOut,
   HealthResponse,
+  ImpactAnalysisOut,
+  ImpactPreviewRequest,
   IngestRequest,
   IngestResponse,
   MemoryDetailOut,
@@ -104,8 +110,8 @@ export const memoryApi = {
 
   getDashboardSummary: () => request<DashboardSummaryOut>("/dashboard/summary"),
 
-  loadDemoDataset: () =>
-    request<DemoLoadResponse>("/demo/load", {
+  loadDemoDataset: (preserveExisting = false) =>
+    request<DemoLoadResponse>(`/demo/load?preserve_existing=${preserveExisting}`, {
       method: "POST",
     }),
 
@@ -190,6 +196,37 @@ export const memoryApi = {
   runEvaluation: (embeddingBackend: "sentence_transformers" | "hash" = "sentence_transformers") =>
     request<EvaluationReport>(`/evaluations/run?embedding_backend=${embeddingBackend}`, {
       method: "POST",
+    }),
+
+  getLatestAdvancedEvaluation: () =>
+    request<AdvancedEvaluationReport>("/evaluations/advanced/latest"),
+
+  runAdvancedEvaluation: (
+    embeddingBackend: "sentence_transformers" | "hash" = "sentence_transformers",
+    llmMode: "fallback" | "gemini" = "fallback"
+  ) =>
+    request<AdvancedEvaluationReport>(
+      `/evaluations/advanced/run?embedding_backend=${embeddingBackend}&llm_mode=${llmMode}`,
+      {
+        method: "POST",
+      }
+    ),
+
+  listArenaPresets: () => request<ArenaPresetScenario[]>("/arena/presets"),
+
+  compareArena: (payload: ArenaCompareRequest) =>
+    request<ArenaCompareResponse>("/arena/compare", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  getImpactAnalysis: (memoryId: string, maxHops = 4) =>
+    request<ImpactAnalysisOut>(`/impact/${memoryId}?max_hops=${maxHops}`),
+
+  previewImpact: (payload: ImpactPreviewRequest) =>
+    request<ImpactAnalysisOut>("/impact/preview", {
+      method: "POST",
+      body: JSON.stringify(payload),
     }),
 };
 

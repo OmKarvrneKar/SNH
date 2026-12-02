@@ -74,7 +74,7 @@ export function AskMemoryMeshPage({ onSelectMemory }: AskMemoryMeshPageProps) {
         question: qText,
         as_of: asOfDate ? `${asOfDate}T23:59:59Z` : null,
         context: contextService.trim() ? { service: contextService.trim() } : null,
-        reference_date: "2026-12-01T12:00:00Z",
+        reference_date: new Date().toISOString(),
       }),
     onSuccess: (resp, qText) => {
       setHistory((prev) => [{ question: qText, response: resp }, ...prev]);

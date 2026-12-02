@@ -11,7 +11,9 @@ import {
   Menu,
   MessageSquareText,
   Moon,
+  Network,
   PlusCircle,
+  Scale,
   Sun,
   X,
 } from "lucide-react";
@@ -29,6 +31,8 @@ const NAV_ITEMS = [
   { to: "/timeline", label: "Timeline", icon: Clock },
   { to: "/conflicts", label: "Conflicts", icon: AlertTriangle, showBadge: true },
   { to: "/graph", label: "Memory Graph", icon: GitFork },
+  { to: "/impact", label: "Impact Analysis", icon: Network },
+  { to: "/arena", label: "Memory Arena", icon: Scale },
   { to: "/evaluation", label: "Evaluation", icon: BarChart3 },
 ];
 
@@ -162,8 +166,21 @@ export function AppShellLayout({ children }: AppShellLayoutProps) {
             )}
           </div>
           {healthQuery.data && (
-            <div className="text-[11px] text-zinc-500 font-mono truncate">
-              llm:{healthQuery.data.llm_provider} · db:{healthQuery.data.database}
+            <div className="space-y-1">
+              <div className="text-[11px] text-zinc-500 font-mono truncate">
+                llm:{healthQuery.data.llm_provider} · db:{healthQuery.data.database}
+              </div>
+              <div
+                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium border ${
+                  healthQuery.data.llm_provider === "gemini"
+                    ? "bg-indigo-500/15 text-indigo-300 border-indigo-500/30"
+                    : "bg-amber-500/10 text-amber-300 border-amber-500/30"
+                }`}
+              >
+                {healthQuery.data.llm_provider === "gemini"
+                  ? "Gemini Live Extraction/QA"
+                  : "Deterministic Fallback Mode"}
+              </div>
             </div>
           )}
         </div>

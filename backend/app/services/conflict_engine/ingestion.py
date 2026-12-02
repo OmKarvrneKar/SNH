@@ -5,16 +5,25 @@ from typing import Callable, List, Optional
 
 from sqlalchemy.orm import Session
 
-from app.core.config import Settings, get_settings
-from app.models.memory import ConflictRecord, Memory, Source
-from app.schemas.memory import IngestDecisionOut, IngestRequest, IngestResponse, NormalizedClaim
+from app.core.config import CERTAINTY_MULTIPLIERS, Settings, get_settings
+from app.core.enums import ResolutionCategory
+from app.models.memory import ConflictRecord, Memory, MemoryRelationship, Source
+from app.schemas.memory import (
+    ConfidenceBreakdownOut,
+    DecisionExplanationOut,
+    IngestDecisionOut,
+    IngestRequest,
+    IngestResponse,
+    MatchedMemoryRefOut,
+    NormalizedClaim,
+)
 from app.services.conflict_engine.classifier import (
     ClaimSnapshot,
     ConflictThresholds,
     MemorySnapshot,
     classify_conflict,
 )
-from app.services.conflict_engine.matcher import find_candidate_memories
+from app.services.conflict_engine.matcher import CandidateMatchSet, find_candidate_memories
 from app.services.conflict_engine.state_transition import (
     apply_classification_decision,
     get_or_create_entity,
@@ -26,7 +35,7 @@ from app.services.provenance.confidence import (
 )
 from app.services.provenance.tracker import find_identical_source, record_source
 from app.services.retrieval.embedder import Embedder
-from app.services.temporal.validity import ensure_utc
+from app.services.temporal.validity import ensure_utc, intervals_overlap
 
 
 def _to_memory_snapshot(mem: Memory, sim: float = 0.0) -> MemorySnapshot:
@@ -168,6 +177,20 @@ class IngestionService:
                     thresholds=self._thresholds,
                 )
 
+                target_before_mem = (
+                    next(
+                        (
+                            m
+                            for m in (matches.same_context_active + matches.other_context_active)
+                            if m.id == decision.target_memory_id
+                        ),
+                        None,
+                    )
+                    if decision.target_memory_id
+                    else None
+                )
+                target_status_before = target_before_mem.status.value if target_before_mem else None
+
                 resulting_mem, conflict_rec = apply_classification_decision(
                     db=db,
                     entity=entity,
@@ -179,6 +202,25 @@ class IngestionService:
                     recorded_at=now_utc,
                     supersede_threshold=self._settings.supersede_confidence_threshold,
                 )
+
+                explanation = self._build_decision_explanation(
+                    db=db,
+                    request=request,
+                    source=source,
+                    claim=claim,
+                    matches=matches,
+                    target_before=target_before_mem,
+                    target_status_before=target_status_before,
+                    decision=decision,
+                    resulting_mem=resulting_mem,
+                    effective_conf=effective_conf,
+                    resolved_rel=resolved_rel,
+                )
+                conflict_rec.incoming_claim_json = {
+                    **(conflict_rec.incoming_claim_json or {}),
+                    "_decision_explanation": explanation.model_dump(mode="json"),
+                }
+                db.flush()
 
                 decisions_out.append(
                     IngestDecisionOut(
@@ -192,6 +234,7 @@ class IngestionService:
                         effective_confidence=effective_conf,
                         reasoning_summary=decision.reasoning_summary,
                         rule_trace=decision.rule_trace,
+                        explanation=explanation,
                     )
                 )
 
@@ -209,6 +252,107 @@ class IngestionService:
         )
 
     @staticmethod
+    def _fmt_interval(vf: Optional[datetime], vt: Optional[datetime]) -> str:
+        s = ensure_utc(vf).date().isoformat() if vf else "unknown"
+        e = ensure_utc(vt).date().isoformat() if vt else "open"
+        return f"[{s}, {e})"
+
+    @classmethod
+    def _build_decision_explanation(
+        cls,
+        db: Session,
+        request: IngestRequest,
+        source: Source,
+        claim: NormalizedClaim,
+        matches: CandidateMatchSet,
+        target_before: Optional[Memory],
+        target_status_before: Optional[str],
+        decision,
+        resulting_mem: Optional[Memory],
+        effective_conf: float,
+        resolved_rel: float,
+    ) -> DecisionExplanationOut:
+        candidates = matches.same_context_active + matches.other_context_active
+        matched_refs = [
+            MatchedMemoryRefOut(
+                memory_id=m.id,
+                value=m.value,
+                context_key=m.context_key,
+                status=m.status,
+                semantic_similarity=round(matches.similarity_by_id.get(m.id, 0.0), 4),
+                valid_from=ensure_utc(m.valid_from),
+                valid_to=ensure_utc(m.valid_to),
+            )
+            for m in candidates[:6]
+        ]
+
+        if target_before is None:
+            ctx_cmp = "NO_EXISTING"
+            target_ctx = None
+            overlap = None
+            target_interval = None
+        else:
+            target_ctx = target_before.context_key
+            ctx_cmp = "MATCH" if target_ctx == claim.context_key else "DISTINCT_CONTEXT"
+            overlap = intervals_overlap(
+                target_before.valid_from,
+                target_before.valid_to,
+                claim.valid_from,
+                claim.valid_to,
+            )
+            target_interval = cls._fmt_interval(target_before.valid_from, target_before.valid_to)
+
+        created_rels: List[str] = []
+        if resulting_mem is not None:
+            rels = (
+                db.query(MemoryRelationship)
+                .filter(
+                    (MemoryRelationship.source_memory_id == resulting_mem.id)
+                    | (MemoryRelationship.target_memory_id == resulting_mem.id)
+                )
+                .all()
+            )
+            created_rels = [f"{r.relation_type.value} ({r.source_memory_id[:8]} -> {r.target_memory_id[:8]})" for r in rels]
+
+        if decision.resolution == ResolutionCategory.SUPERSEDE and target_before is not None:
+            transition = (
+                f"Existing {target_status_before} -> {target_before.status.value}; "
+                f"Incoming -> {resulting_mem.status.value if resulting_mem else 'NONE'}"
+            )
+        elif decision.resolution == ResolutionCategory.DUPLICATE_MERGE and target_before is not None:
+            transition = f"Corroborated existing {target_before.status.value} memory (no duplicate created)"
+        elif decision.resolution == ResolutionCategory.REJECT:
+            transition = "Incoming claim rejected (not stored in active memory)"
+        else:
+            transition = f"Incoming -> {resulting_mem.status.value if resulting_mem else 'NONE'}"
+
+        return DecisionExplanationOut(
+            matched_memories=matched_refs,
+            incoming_context_key=claim.context_key,
+            target_context_key=target_ctx,
+            context_comparison=ctx_cmp,
+            temporal_overlap=overlap,
+            incoming_interval=cls._fmt_interval(claim.valid_from, claim.valid_to),
+            target_interval=target_interval,
+            confidence_components=ConfidenceBreakdownOut(
+                extraction_confidence=round(claim.extraction_confidence, 4),
+                source_type=request.source_type,
+                source_reliability=round(resolved_rel, 4),
+                certainty_level=claim.certainty_level,
+                certainty_multiplier=CERTAINTY_MULTIPLIERS.get(claim.certainty_level.value, 1.0),
+                effective_confidence=round(effective_conf, 4),
+                is_calibrated=False,
+            ),
+            conflict_classification=decision.resolution,
+            rule_identifiers=list(decision.rule_trace),
+            state_transition=transition,
+            created_relationships=created_rels,
+            evidence_reference=claim.evidence_text,
+            source_name=source.source_name,
+            source_id=source.id,
+        )
+
+    @staticmethod
     def _build_replay_response(db: Session, source: Source) -> IngestResponse:
         records = (
             db.query(ConflictRecord)
@@ -218,7 +362,10 @@ class IngestionService:
         )
         decisions: List[IngestDecisionOut] = []
         for rec in records:
-            claim = NormalizedClaim.model_validate(rec.incoming_claim_json)
+            claim_payload = dict(rec.incoming_claim_json or {})
+            exp_raw = claim_payload.pop("_decision_explanation", None)
+            claim = NormalizedClaim.model_validate(claim_payload)
+            exp = DecisionExplanationOut.model_validate(exp_raw) if isinstance(exp_raw, dict) else None
             decisions.append(
                 IngestDecisionOut(
                     claim=claim,
@@ -231,6 +378,7 @@ class IngestionService:
                     effective_confidence=rec.confidence,
                     reasoning_summary=rec.reasoning_summary,
                     rule_trace=list(rec.rule_trace_json or []),
+                    explanation=exp,
                 )
             )
         return IngestResponse(

@@ -141,4 +141,19 @@ def test_demo_load_dashboard_explorer_graph_timeline_and_eval(tmp_path):
         assert reset.status_code == 200
         assert reset.json()["total_memories"] == 0
 
+        # 8. Safe preserve_existing=true demo seeding keeps existing user data intact
+        custom = client.post(
+            "/api/v1/memories/ingest",
+            json={
+                "text": "UserProject uses PostgreSQL.",
+                "source_type": "official_doc",
+                "source_name": "user_notes",
+                "reference_date": "2026-12-01T12:00:00Z",
+            },
+        )
+        assert custom.status_code == 200
+        seeded = client.post("/api/v1/demo/load", params={"preserve_existing": "true"})
+        assert seeded.status_code == 200
+        assert seeded.json()["summary"]["total_memories"] == 8  # 1 user + 7 Project Atlas demo memories
+
     engine.dispose()

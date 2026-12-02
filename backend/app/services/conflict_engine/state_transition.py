@@ -27,7 +27,10 @@ from app.services.conflict_engine.dependency_tracker import (
     propagate_supersession_dependencies,
 )
 from app.services.provenance.confidence import boost_corroborated_confidence
-from app.services.provenance.tracker import add_provenance_if_absent
+from app.services.provenance.tracker import (
+    add_provenance_if_absent,
+    has_source_identity_corroboration,
+)
 
 
 def get_or_create_entity(
@@ -137,6 +140,12 @@ def apply_classification_decision(
         if target is None:
             raise ValueError(f"Target memory '{decision.target_memory_id}' not found for DUPLICATE_MERGE")
 
+        already_same_source = has_source_identity_corroboration(
+            db=db,
+            memory_id=target.id,
+            source_type=source.source_type,
+            source_name=source.source_name,
+        )
         added = add_provenance_if_absent(
             db=db,
             memory_id=target.id,
@@ -146,7 +155,7 @@ def apply_classification_decision(
             extraction_confidence=claim.extraction_confidence,
             recorded_at=recorded_at,
         )
-        if added and claim.certainty_level != CertaintyLevel.UNCERTAIN:
+        if added and not already_same_source and claim.certainty_level != CertaintyLevel.UNCERTAIN:
             target.confidence = boost_corroborated_confidence(target.confidence, effective_confidence)
             if (
                 target.verification_status == VerificationStatus.PROVISIONAL
