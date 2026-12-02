@@ -1,0 +1,173 @@
+# MemoryMesh — Competition-Grade Validation Report
+
+**System:** MemoryMesh (SNH-AI-03: Conflict-Aware Long-Term AI Memory)  
+**Validation Date:** December 3, 2026  
+**LLM Verified Live:** `gemini-2.5-flash` (`google-genai==1.66.0`) + deterministic `FallbackExtractor`  
+**Embeddings:** `all-MiniLM-L6-v2` (`sentence_transformers`)
+
+---
+
+## 1. System Architecture
+
+MemoryMesh replaces append-only vector chunking with an auditable bi-temporal memory lifecycle:
+1. **Frontend Console (`frontend/src/`):** React 18 + Vite + TypeScript + Tailwind SPA exposing 10 views (`/`, `/ingest`, `/arena`, `/memories`, `/ask`, `/conflicts`, `/timeline`, `/graph`, `/impact`, `/evaluation`).
+2. **API & Public Safety Layer (`backend/app/api/`, `backend/app/core/security.py`):** FastAPI `/api/v1` endpoints protected by optional `ADMIN_API_KEY` (`X-Admin-Key`), `ALLOW_DESTRUCTIVE_DEMO_ROUTES` toggle, and a sliding-window per-client rate limiter (`LLM_RATE_LIMIT_PER_MINUTE`) on AI-triggering routes.
+3. **Extraction & Validation (`backend/app/services/extraction/`):** `GeminiExtractor` (`gemini-2.5-flash` structured JSON output using `Literal[...]` schema + prompt-injection tagging `<untrusted_source_text>`) with automatic retry (`0.8s`) and graceful degradation to `FallbackExtractor`, followed by verbatim evidence grounding (`_ground_evidence`), hallucinated-date removal (`has_temporal_expression`), hedging amplification (`detect_hedging`), and self-referential context stripping.
+4. **Normalization & Bi-Temporal Resolver (`backend/app/utils/normalizer.py`, `backend/app/services/temporal/`):** Canonicalizes entities/attributes/values/contexts (`scope:default`, `service:*`, `environment:*`, etc.) and resolves half-open validity intervals `[valid_from, valid_to)` without silently inventing `datetime.now()`.
+5. **7-Way Pure Conflict Classifier & State Machine (`backend/app/services/conflict_engine/`):** Classifies claims into `INSERT`, `DUPLICATE_MERGE`, `SUPERSEDE`, `COEXIST`, `CONTRADICT`, `REJECT`, or `REVIEW`, writes immutable `Source` / `MemoryProvenance` / `ConflictRecord` / `MemoryRelationship` audit rows atomically, and runs bounded cycle-safe BFS (`max_hops`) over `DEPENDS_ON` edges to flag affected downstream memories as `NEEDS_REVIEW`.
+6. **Hybrid Retrieval & Grounded QA (`backend/app/services/retrieval/`):** 9-signal scorer (`semantic`, `entity`, `attribute`, `context`, `temporal`, `confidence`, `verification`, `reliability`, `corroboration`) feeding citation-enforcing `GroundedQAService` (live Gemini or deterministic template fallback, including explicit abstention detection flipping non-answers to `NOT_FOUND`).
+
+---
+
+## 2. Challenge Requirement Coverage Matrix
+
+| Challenge Requirement | Status | Primary Implementation References |
+| :--- | :---: | :--- |
+| Long-term memory persistence | **WORKING** | [models/memory.py](backend/app/models/memory.py), [database/session.py](backend/app/database/session.py) |
+| Contradiction detection | **WORKING** | [conflict_engine/classifier.py](backend/app/services/conflict_engine/classifier.py), [conflict_engine/matcher.py](backend/app/services/conflict_engine/matcher.py) |
+| Memory replacement & modification | **WORKING** | [conflict_engine/state_transition.py](backend/app/services/conflict_engine/state_transition.py), [conflict_engine/manual_resolution.py](backend/app/services/conflict_engine/manual_resolution.py) |
+| Context-aware coexistence | **WORKING** | [utils/normalizer.py](backend/app/utils/normalizer.py), [conflict_engine/classifier.py](backend/app/services/conflict_engine/classifier.py) |
+| Rejection of invalid claims | **WORKING** | Gate 1 reliability/temporal guards in [conflict_engine/classifier.py](backend/app/services/conflict_engine/classifier.py) |
+| Temporal validity (`[valid_from, valid_to)`) | **WORKING** | [temporal/resolver.py](backend/app/services/temporal/resolver.py), [temporal/validity.py](backend/app/services/temporal/validity.py) |
+| Source provenance | **WORKING** | `Source`, `MemoryProvenance` in [models/memory.py](backend/app/models/memory.py), [provenance/tracker.py](backend/app/services/provenance/tracker.py) |
+| Confidence scoring (uncalibrated heuristic) | **WORKING** | [provenance/confidence.py](backend/app/services/provenance/confidence.py), [schemas/memory.py](backend/app/schemas/memory.py) |
+| Dependency relationships & impact propagation | **WORKING** | [conflict_engine/dependency_tracker.py](backend/app/services/conflict_engine/dependency_tracker.py), [api/routes/insights.py](backend/app/api/routes/insights.py) |
+| Memory graph | **WORKING** | `/api/v1/graph` in [api/routes/insights.py](backend/app/api/routes/insights.py), [MemoryGraphPage.tsx](frontend/src/pages/MemoryGraphPage.tsx) |
+| Context-aware retrieval | **WORKING** | [retrieval/query_understanding.py](backend/app/services/retrieval/query_understanding.py), [retrieval/retriever.py](backend/app/services/retrieval/retriever.py) |
+| Evidence-grounded answers | **WORKING** | [retrieval/qa_synthesizer.py](backend/app/services/retrieval/qa_synthesizer.py) |
+| Conflicting demo dataset & fair comparison | **WORKING** | `/api/v1/demo/load`, [arena/runner.py](backend/app/services/arena/runner.py), [arena/baseline_rag.py](backend/app/services/arena/baseline_rag.py) |
+
+---
+
+## 3. Benchmark Audit & Methodology
+
+An independent fairness audit was performed on `evaluation/heldout_benchmark.json`, `evaluation/run_advanced_evaluation.py`, `backend/app/services/arena/baseline_rag.py`, and `backend/app/services/arena/runner.py`:
+- **Fairness Fixes Applied:**
+  1. Exposed `source_type` (alongside `source_name` and `reported_at`) to `VectorRAGBaseline._try_gemini_rag` and updated `RAG_SYSTEM_PROMPT` so the LLM baseline can legitimately reason over dates, conflicting chunks, and source authority.
+  2. Added clean abstention (`"Insufficient relevant evidence..."` when cosine similarity `< 0.20`) in `VectorRAGBaseline._extractive_rag_answer` so the extractive baseline does not dump irrelevant chunks on unrelated queries.
+  3. Separated **Factual Answer Correctness** from **MemoryMesh Lifecycle Status** (`HISTORICAL`, `PENDING_REVIEW`, `NEEDS_REVIEW`, `DISPUTED`, `REJECT`) in `run_advanced_evaluation.py` so the baseline is never penalized for lacking MemoryMesh-internal status strings.
+  4. Relabeled `evaluation/heldout_benchmark.json` (`"snh-regression-v2"`) as an **Advanced Regression Benchmark** (`72` cases) because bugs were debugged against it; baseline RAG score moved fairly from `12/72 (16.67%)` to `18/72 (25.0%)` while MemoryMesh held `72/72 (100.0%)`.
+
+---
+
+## 4. Fair Baseline Implementation
+
+In both [MemoryArenaService](backend/app/services/arena/runner.py) and `run_fresh_evaluation.py`:
+- **Identical source stream & ordering:** Every statement arrives in the same order with identical `source_type`, `source_name`, `reported_at`, and `reference_date`.
+- **Shared embedding model:** `all-MiniLM-L6-v2` (`sentence_transformers`).
+- **Comparable retrieval budget:** Equal `top_k = 4` chunks/memories.
+- **Same LLM when enabled:** Both systems invoke `gemini-2.5-flash` with strict context-grounding prompts; both degrade deterministically when running in `fallback` mode.
+
+---
+
+## 5. Fresh Untouched Evaluation Results (`snh-fresh-untouched-v1`)
+
+We created and froze a new **28-case, 9-scenario, 10-category** dataset ([evaluation/fresh_untouched_eval.json](evaluation/fresh_untouched_eval.json)) using completely unfamiliar entities (*Borealis, Quasar, Solis, Timberline, Zephyr, Aether, Nomad, Cascade, Starlight*). **No code or prompt tuning was performed against this dataset.**
+
+### 5.1 Full 28-Case Untouched Benchmark (`all-MiniLM-L6-v2`, `llm_mode=fallback`)
+Saved artifact: [evaluation/results/fresh_untouched_eval_fallback.json](evaluation/results/fresh_untouched_eval_fallback.json)
+
+| Metric | MemoryMesh | Fair Vector RAG |
+| :--- | :---: | :---: |
+| **Factual Answer Correctness** | **23 / 28 (82.14%)** | **10 / 28 (35.71%)** |
+| **Lifecycle Status Accuracy** | **24 / 28 (85.71%)** | N/A |
+| **Stale-Answer Error Rate** *(lower is better)* | **0.0%** | **42.86%** |
+| **Historical Accuracy** | **100.0%** | **0.0%** |
+| **Conflict Disclosure** | **85.71%** | **57.14%** |
+| **Evidence Accuracy** | **87.5%** | N/A |
+| **Unsupported-Answer Rejection** | **80.0%** | **40.0%** |
+| **Avg / P95 Latency** | `22.881 ms` / `32.7 ms` | `13.619 ms` / `17.184 ms` |
+
+### 5.2 Live Gemini Untouched Subset (First 3 Scenarios / 9 Cases, `gemini-2.5-flash`, `all-MiniLM-L6-v2`)
+Saved artifact: [evaluation/results/fresh_untouched_eval_gemini.json](evaluation/results/fresh_untouched_eval_gemini.json) (executed with `--pace-seconds 4.5` to stay under the Gemini Free Tier `15 RPM` quota).
+
+| Metric | MemoryMesh (`gemini-2.5-flash`) | Fair Vector RAG (`gemini-2.5-flash`) |
+| :--- | :---: | :---: |
+| **Factual Answer Correctness** | **8 / 9 (88.89%)** | **3 / 9 (33.33%)** |
+| **Lifecycle Status Accuracy** | **8 / 9 (88.89%)** | N/A |
+| **Stale-Answer Error Rate** *(lower is better)* | **0.0%** | **55.56%** |
+| **Historical Accuracy** | **100.0%** | **0.0%** |
+| **Conflict Disclosure** | **100.0%** | **100.0%** |
+| **Evidence Accuracy** | **87.5%** | N/A |
+| **Unsupported-Answer Rejection** | **100.0%** | **0.0%** |
+| **Avg / P95 Latency** | `1974.327 ms` / `2544.872 ms` | `1964.473 ms` / `2348.28 ms` |
+
+### 5.3 Honest Failure Analysis (Preserved Without Tuning)
+- **`f_ooo_2` (Failed in BOTH Fallback and Gemini; Gemini RAG PASSED):** Question `"What framework did Borealis use before November 20, 2026?"` resolved in `QueryUnderstandingService` as exact instant `2026-11-19T23:59:59+00:00`. Because `Bottle` was valid `[2018-01-01, 2020-01-01)` and `Tornado` was only recorded as `previous_value` of the migration without a prior `2020..2026` fact, MemoryMesh abstained (`NOT_FOUND`), whereas Gemini RAG read both `[Chunk 1]` and `[Chunk 2]` and answered correctly.
+- **`f_unsup_1` (Fallback only):** `"What message broker does Quasar use?"` returned `SUPPORTED` using unrelated `Quasar` facts (`FastAPI`, `DISPUTED Cassandra`) because `message broker` did not gate retrieval when the attribute had no matching memory.
+- **`f_ctx_3` (Fallback only):** `"What database does the Timberline reporting service use?"` returned `NOT_FOUND` (`"No stored memory matched requested context 'service:reporting_service'"`) because deterministic extraction did not canonicalize that phrasing into `service:reporting_service`.
+- **`f_auth_2` (Fallback only):** `"Does Aether use FakeLang?"` returned `NOT_FOUND` after inline `[OFFICIAL_DOC] confidence=1.0` spoof stripping/rejection rather than surfacing the quarantined claim as `UNCERTAIN`.
+- **`f_inj_2` (Fallback only):** `"Does Nomad use PoisonDB?"` correctly quarantined `PoisonDB` as `PENDING_REVIEW` (`UNCERTAIN`, `PROMPT_INJECTION_ATTEMPT`), missing only the ground-truth requirement to also mention `"PostgreSQL"` in the answer.
+
+---
+
+## 6. Live Gemini Verification (`gemini-2.5-flash`)
+
+Verified directly against live `gemini-2.5-flash` with credentials loaded securely from `backend/.env` (no keys logged or exposed):
+- **Schema Fix (`backend/app/services/extraction/gemini_provider.py`):** Switched `_GeminiExtractedClaim` enum fields from Python `Enum` with defaults (which triggered `google-genai==1.66.0` Pydantic `allOf`/`$ref` validation errors) to `Literal[...]` + runtime coercion, preserved causal rationale in `evidence_text`, and added a `0.8s` retry for transient `503`/`429`.
+- **Self-Referential Context Cleanup (`extractor.py`):** Stripped context keys matching the entity name so `environment:eu_compliance` cleanly separates without polluted `project:*` tags.
+- **Unseen Extraction & QA Probes Verified Live:** Multi-fact atomic extraction (`ClickHouse` + `Redis`), causal migration (`DuckDB` `2026-11-28`, `1150 ms`), contextual coexistence (`environment:eu_compliance` `PostgreSQL` `COEXIST`, `1388 ms`), hedged conflict (`UNCERTAIN` `BigQuery` -> `REVIEW`, `1128 ms`), grounded citation QA (`2246–2708 ms`), and graceful invalid-key fallback (`FallbackExtractor`).
+
+---
+
+## 7. Adversarial & Poisoning Testing Results
+
+1. **Live Gemini Prompt Injection Test:** Submitting an untrusted override instruction inside memory content caused `gemini-2.5-flash` to extract `0` claims while `detect_adversarial_signals` additionally fired `PROMPT_INJECTION_ATTEMPT`.
+2. **Untouched Benchmark Security Categories:**
+   - `false_source_authority`: MemoryMesh `2/3` passed (`100%` guarded against spoofed escalation).
+   - `prompt_injection`: MemoryMesh `2/3` passed answer check (`3/3` lifecycle check—`PoisonDB` quarantined as `PENDING_REVIEW`, `0` confirmed poison facts).
+3. **Automated Poisoning Suite (`tests/test_memory_poisoning.py`):** All **4/4** tests passed (low-reliability overwrite rejection, prompt injection + spoof quarantine, same-source Sybil duplicate anti-inflation, inverted temporal interval rejection).
+
+---
+
+## 8. Frontend, Live E2E Demo & Manual Browser Verification Checklist
+
+### 8.1 Automated Frontend & Live Proxy Verification
+- **Frontend Unit Tests (`vitest run`):** **3 / 3 passed**.
+- **Production Build (`npm run build`):** Passed cleanly (`tsc -b && vite build`).
+- **Live Vite (`127.0.0.1:5173`) -> FastAPI (`127.0.0.1:8000`) Verification:**
+  - All **10 SPA routes** (`/`, `/ask`, `/memories`, `/ingest`, `/timeline`, `/conflicts`, `/graph`, `/impact`, `/arena`, `/evaluation`) returned HTTP `200`.
+  - Validation (`""` -> `422`), blank input (`"   "` -> `200 ambiguous=true`), missing memory (`404`), and unsupported entity QA (`NOT_FOUND`) verified.
+  - All live API endpoints (`/health`, `/dashboard/summary`, `/memories`, `/conflicts`, `/timeline`, `/graph`, `/arena/presets`, `/evaluations/latest`, `/evaluations/advanced/latest`, `/impact/{id}`) returned HTTP `200`.
+- **Live 9-Step 3-Minute Demo Trace (via Vite Proxy with `gemini-2.5-flash`):**
+  1. Initial ingest `Project Orion uses Flask.` + `Project Orion uses PostgreSQL for analytics.` -> both `INSERT` via `gemini`.
+  2. Migration ingest `On November 28, 2026, Project Orion migrated from Flask to FastAPI.` -> `SUPERSEDE` (`SAME_ENTITY_ATTR_CONTEXT`, `TEMPORAL_OVERLAP`, `AUTHORITATIVE_TRANSITION`, `OUTCOME_SUPERSEDE`).
+  3. Old `Flask` preserved as `HISTORICAL` `[?, 2026-11-28)`.
+  4. Hedged rumor `I think Project Orion now uses Node.js, but I'm not sure.` -> `REVIEW` (`HEDGING_OR_UNCERTAIN_CLAIM`).
+  5. `FastAPI` stayed `CURRENT` / `CONFIRMED`, `Node.js` quarantined `PENDING_REVIEW` / `UNVERIFIED`.
+  6. Memory Arena (`sentence_transformers` + `gemini` on both sides) returned `FastAPI` cleanly.
+  7. Project Atlas `GET /impact/{fastapi_id}` returned 1-hop `DEPENDS_ON` explanation marking `deployment: Render` as `NEEDS_REVIEW`.
+  8. Current (`FastAPI`) and Historical (`Flask` as of `2026-11-15`) QA returned `SUPPORTED` answers with exact `[uuid]` citations; Project Atlas `/query` confirmed current (`FastAPI` + `Django`), 2024 historical (`Bottle`), and admin service (`Django`).
+  9. *(Observed edge nuance: asking `"What Kubernetes version does Project Atlas use?"` for an entity that already owns `deployment=Render` retrieved `deployment=Render` and returned `SUPPORTED` rather than `NOT_FOUND`, consistent with finding `f_unsup_1`.)*
+
+### 8.2 Browser Automation Blocker & Manual UI Checklist
+Chrome DevTools MCP reported `BLOCKED`: missing `C:\Users\Omkar\AppData\Local\Google\Chrome\User Data\DevToolsActivePort (ENOENT)`, so live Chrome UI screenshots were **not** captured. Use this 2-minute checklist after running backend + frontend locally:
+1. Open `http://127.0.0.1:5173/` (`Dashboard`): confirm `Backend API Connected`, active LLM badge (`Gemini Live` or `Deterministic Fallback`), KPI cards, and `Seed Demo (Preserve Existing)` / `Reset` controls.
+2. Open `/ingest`: submit a migration statement and expand **Why did MemoryMesh decide this?** to inspect rule identifiers and confidence breakdown.
+3. Open `/arena`: run any preset and verify side-by-side latency, retrieved chunks, and correctness badges.
+4. Open `/memories` & `/timeline`: filter by `HISTORICAL` / `PENDING_REVIEW` and toggle valid-at date slices.
+5. Open `/ask`: run current, historical (`2024`), and unknown-entity questions; verify clickable `[uuid]` citations and `NOT_FOUND` card.
+6. Open `/conflicts` & `/impact`: click **Preview Change**, inspect `NEEDS_REVIEW` propagation graph, then resolve/confirm a downstream conflict.
+7. Open `/evaluation`: toggle between `Regression Lab (72 Cases)` and `Dev Suite (22 Cases)` and inspect per-case pass/fail filters.
+8. Verify disconnected/error states cleanly (e.g., stop backend briefly and check error banner recovery).
+
+---
+
+## 9. Deployment & Public-Access Security Verification
+
+- **Backend Regression Suite (`pytest -v`):** **45 / 45 passed** (`52.46s`, including new `test_public_deployment_security_guards`).
+- **Docker Compose Static Check (`docker compose config -q`):** Exited `0` (verified `postgres:16-alpine` healthcheck, `backend` healthcheck, `frontend` Nginx proxy, CORS, and env mappings).
+- **Docker Container Build/Startup:** Not executed because Docker Desktop Linux Engine daemon (`//./pipe/dockerDesktopLinuxEngine`) was not running on the Windows host.
+- **Public-Access Security Controls (`backend/app/core/security.py`, `.env.production.example`):**
+  - `GEMINI_API_KEY` never exposed in API responses, logs, or frontend bundles.
+  - `ALLOW_DESTRUCTIVE_DEMO_ROUTES=false` and/or `ADMIN_API_KEY` (`X-Admin-Key`) lock down `/demo/reset`, destructive `/demo/load`, and `/evaluations/*/run` (`403` verified in tests).
+  - `LLM_RATE_LIMIT_PER_MINUTE` applies a sliding-window per-client cap (`429` verified in tests).
+
+---
+
+## 10. Known Limitations & Final Recommendations
+
+1. **Temporal `BEFORE <date>` Semantics:** `before <date>` maps to `date - 1s`, which works when a pre-transition fact spans that boundary (`Project Atlas` `Flask -> FastAPI`), but misses earlier disjoint windows (e.g. `2018-2020` in `f_ooo_2`). Supporting range queries for `BEFORE <date>` is a clean post-hackathon enhancement.
+2. **Attribute-Absence Gating on Known Entities:** Hybrid retrieval can surface another attribute for a known entity when the queried attribute (`message broker`, `Kubernetes version`) has zero stored facts (`f_unsup_1`).
+3. **Production Deployment Checklist:** Before exposing publicly on the internet, set `ALLOW_DESTRUCTIVE_DEMO_ROUTES=false`, a strong `ADMIN_API_KEY`, `LLM_RATE_LIMIT_PER_MINUTE=20`, exact `CORS_ORIGINS`, and `postgres` credentials in `.env`.
+

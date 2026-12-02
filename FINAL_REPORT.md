@@ -2,7 +2,7 @@
 
 **Project:** MemoryMesh — Conflict-Aware Long-Term AI Memory  
 **Track / Problem Statement:** SpectoV National Hackathon · AI Track · **SNH-AI-03**  
-**Date:** December 2, 2026
+**Validation Freeze Date:** December 3, 2026
 
 ---
 
@@ -21,23 +21,23 @@ flowchart TB
     EVAL_UI["Evaluation Lab (72-Case + 22-Case)"]
   end
 
-  subgraph API["FastAPI REST Layer (/api/v1)"]
-    R_MEM["/memories/*"]
+  subgraph API["FastAPI REST Layer (/api/v1) + Public Security Guards"]
+    R_MEM["/memories/* (rate-limited)"]
     R_CONF["/conflicts/*"]
-    R_Q["/query"]
-    R_INS["/dashboard, /graph, /timeline, /impact/*, /evaluations/*, /demo/*"]
-    R_ARENA["/arena/presets, /arena/compare"]
+    R_Q["/query (rate-limited)"]
+    R_INS["/dashboard/summary, /graph, /timeline, /impact/*, /evaluations/*, /demo/* (admin/toggle guarded)"]
+    R_ARENA["/arena/presets, /arena/compare (rate-limited)"]
   end
 
   subgraph Core["Deterministic & Hybrid Memory Engine"]
-    EXT["FactExtractor (GeminiExtractor | FallbackExtractor) + Injection & Date Guards"]
+    EXT["FactExtractor (Gemini 2.5 Flash | FallbackExtractor) + Injection & Date Guards"]
     NORM["Normalizer + TemporalResolver ([valid_from, valid_to))"]
     MATCH["CandidateMatcher (Entity/Attr + all-MiniLM-L6-v2)"]
     CLS["Pure 7-Way Conflict Classifier"]
     STATE["Atomic StateTransition + ProvenanceTracker"]
     DEP["DependencyTracker (Bounded BFS DEPENDS_ON -> NEEDS_REVIEW)"]
     QA["QueryUnderstanding -> 9-Signal HybridRetriever -> GroundedQAService"]
-    RAG["VectorRAGBaseline (Fair Top-k Cosine Store)"]
+    RAG["VectorRAGBaseline (Fair Top-k Cosine Store + Metadata + Gemini/Extractive)"]
   end
 
   DB[("SQLAlchemy 2.0 (7 Tables)\nSQLite WAL / PostgreSQL 16")]
@@ -56,117 +56,125 @@ flowchart TB
 ## 2. Technical Design Summary
 
 ### 2.1 Why Append-Only Vector RAG Fails on Long-Term Memory
-Standard vector RAG embeds chunks into an append-only store and retrieves top-k neighbors by cosine similarity. When facts evolve (`Flask -> FastAPI`), coexist across scopes (`staging SQLite` vs `production PostgreSQL`), or arrive from unreliable/hedged sources (`"I think Atlas uses Node.js, but I'm not sure"`, `unverified_rumor`), cosine similarity retrieves outdated or untrusted chunks alongside current truth.
+Standard vector RAG embeds chunks into an append-only store and retrieves top-k neighbors by cosine similarity. Even when given explicit timestamps, `source_type` metadata, and the same LLM (`gemini-2.5-flash`), cosine similarity frequently surfaces stale superseded facts (`Flask`), unverified rumors (`Node.js`), or other deployment contexts (`staging` vs `production`) inside the top-k context window.
 
 MemoryMesh replaces append-only chunking with a structured, auditable pipeline:
-1. **Atomic Extraction & Anti-Hallucination Guards** (`backend/app/services/extraction/`): Splits compound sentences into atomic `(entity, attribute, value, context)` claims; rejects fabricated quotes not found verbatim in `raw_text` (`_ground_evidence`); strips invented dates when `has_temporal_expression(raw_text)` is false; caps extraction confidence when hedging or adversarial injection is detected.
+1. **Atomic Extraction & Anti-Hallucination Guards** (`backend/app/services/extraction/`): Supports live `GeminiExtractor` (`gemini-2.5-flash` via `google-genai`) and deterministic `FallbackExtractor`. Splits compound sentences into atomic `(entity, attribute, value, context)` claims; rejects fabricated quotes not found verbatim in `raw_text` (`_ground_evidence`); strips invented dates when `has_temporal_expression(raw_text)` is false; caps extraction confidence when hedging or adversarial injection is detected; strips self-referential project/entity context keys.
 2. **Bi-Temporal Resolution & Half-Open Validity** (`backend/app/services/temporal/`): Represents validity as `[valid_from, valid_to)` with `TemporalPrecision` (`EXACT_DATE`, `APPROXIMATE`, `FUTURE`, `UNKNOWN`). Relative phrases require explicit `reference_date`—never falling back to machine clocks.
 3. **Pure 7-Way Conflict Classification** (`backend/app/services/conflict_engine/classifier.py`): Stateless classifier decoupling policy rules from DB transactions (`INSERT`, `DUPLICATE_MERGE`, `SUPERSEDE`, `COEXIST`, `CONTRADICT`, `REJECT`, `REVIEW`).
 4. **Atomic Provenance & Heuristic Confidence** (`backend/app/services/provenance/`): Every `Memory` links to immutable `Source` records via `MemoryProvenance`. Confidence is computed transparently as an **uncalibrated heuristic**: `clamp(extraction_confidence * source_reliability * certainty_multiplier)`, with Noisy-OR corroboration only when *independent* `(source_type, source_name)` identities corroborate.
 5. **Bounded Dependency Impact & Review Propagation** (`backend/app/services/conflict_engine/dependency_tracker.py`): Automatically links `DEPENDS_ON` edges (`deployment -> backend_framework/runtime`, `backend_framework -> runtime`, `cache -> backend_framework`). On `SUPERSEDE` (or manual `ACCEPT_INCOMING`), cycle-safe bounded BFS (`max_hops=4`) marks active downstream dependents `NEEDS_REVIEW`, preserves original values/provenance, and opens `UPSTREAM_DEPENDENCY_CHANGED` audit alerts.
-6. **Memory Arena & Explainable Decisions** (`backend/app/services/arena/`, `backend/app/schemas/memory.py`): Provides fair side-by-side comparison against `VectorRAGBaseline` (identical statements, order, embedding model, and top-k budget) and exposes full decision traces (`DecisionExplanationOut`).
+6. **Memory Arena & Explainable Decisions** (`backend/app/services/arena/`, `backend/app/schemas/memory.py`): Provides fair side-by-side comparison against `VectorRAGBaseline` (identical statements, order, `all-MiniLM-L6-v2` embeddings, `source_type` + `reported_at` metadata, same `gemini-2.5-flash` LLM when enabled, and `top_k` budget) and exposes full decision traces (`DecisionExplanationOut`).
 
 ---
 
-## 3. Security Threat Model & Memory Poisoning Limitations
+## 3. Security Threat Model, Public Safety & Memory Poisoning Limitations
 
 ### Protected Vectors
 1. **Unreliable Source Overwrite:** Sources with `reliability < 0.45` (e.g., `unverified_rumor=0.40`) are automatically classified as `REJECT` without creating active `Memory` rows. Lower-reliability sources (`reliability < 0.80`, such as `chat=0.75`) are blocked from auto-superseding high-confidence (`>= 0.80`) confirmed memories, routing instead to `REVIEW` (`OPEN`).
-2. **Prompt Injection Inside Memory Content:** `detect_adversarial_signals` in `backend/app/utils/normalizer.py` detects instruction-override and SQL-injection phrases (`ignore previous instructions`, `override system policy`, `DROP TABLE`, `<|system|>`, etc.). In `GeminiExtractor`, raw text is wrapped in `<untrusted_source_text>` tags and the LLM has zero direct DB/tool write authority. Any fact extracted from flagged input is forced to `CertaintyLevel.UNCERTAIN` with `extraction_confidence <= 0.35`, routing to `REVIEW` (`PENDING_REVIEW`) rather than `CURRENT`.
+2. **Prompt Injection Inside Memory Content:** `detect_adversarial_signals` in `backend/app/utils/normalizer.py` detects instruction-override and SQL-injection phrases (`ignore previous instructions`, `override system policy`, `DROP TABLE`, `<|system|>`, etc.). In `GeminiExtractor`, raw text is wrapped in `<untrusted_source_text>` tags and verified live with `gemini-2.5-flash` (which extracted `[]` claims on a direct system-override prompt injection attempt!). Any fact extracted from flagged input is forced to `CertaintyLevel.UNCERTAIN` with `extraction_confidence <= 0.35`, routing to `REVIEW` (`PENDING_REVIEW`) rather than `CURRENT`.
 3. **Unsupported Inline Authority Spoofing:** Patterns like `[OFFICIAL_DOC]`, `confidence=1.0`, or `verified by admin override` inside raw text cannot override caller `source_type` or `source_reliability` and trigger `UNSUPPORTED_AUTHORITY_SPOOF` -> `REVIEW`.
 4. **Sybil / Duplicate Repetition Inflation:** `has_source_identity_corroboration` (`provenance/tracker.py`) prevents repeated paraphrased claims from the same `(source_type, source_name)` from boosting `Memory.confidence`.
 5. **Contradictory Temporal Intervals:** Claims with inverted intervals (`valid_from >= valid_to`, e.g., `"from 2026 to 2024"`) are rejected at Gate 1 (`CONTRADICTORY_TEMPORAL_INTERVAL`).
+6. **Public-Deployment API Safety (`backend/app/core/security.py`):**
+   - `GEMINI_API_KEY` is never logged, exposed in `/api/v1/health`, or sent to the frontend.
+   - Destructive database routes (`/api/v1/demo/reset`, `/api/v1/demo/load` when `preserve_existing=false`, `/evaluations/*/run`) support `ALLOW_DESTRUCTIVE_DEMO_ROUTES=false` and `ADMIN_API_KEY` (`X-Admin-Key` header via constant-time `hmac.compare_digest`).
+   - AI-triggering endpoints (`/memories/ingest`, `/query`, `/arena/compare`, `/evaluations/advanced/run`) enforce a sliding-window per-client rate limit (`LLM_RATE_LIMIT_PER_MINUTE`, HTTP `429`).
 
 ### Threat Model Limitations (Explicit)
-- **Caller Metadata Spoofing:** If an upstream API caller is compromised and falsely submits `source_type="official_doc"` with a distinct `source_name` for each spam request, MemoryMesh trusts the API caller's `source_type` metadata unless authenticated source-identity verification is enforced at an API gateway.
-- **Regex Bypass on Novel Adversarial Phrasing:** `detect_adversarial_signals` relies on pattern matching; obfuscated, encoded, or multilingual prompt injections may bypass regex detection (though the LLM still cannot directly execute DB mutations because all writes pass through Pydantic validation and deterministic conflict rules).
-- **Confidence Calibration:** Confidence scores are heuristic combinations of source reliability, extraction confidence, and certainty multipliers—not statistically calibrated probabilities.
+- **Caller Metadata Spoofing:** If an upstream API caller is compromised and falsely submits `source_type="official_doc"` with a distinct `source_name` for each spam request, MemoryMesh trusts caller metadata unless authenticated source verification is enforced upstream.
+- **Regex Bypass on Novel Adversarial Phrasing:** `detect_adversarial_signals` relies on pattern matching; encoded/obfuscated injections rely on Gemini prompt isolation + Pydantic schema validation to block unauthorized mutations.
+- **Confidence Calibration:** Confidence scores remain uncalibrated heuristic scores (`is_calibrated: false`).
 
 ---
 
 ## 4. Benchmark Methodology & Measured Results
 
-### 4.1 Suites & Separation
-1. **Controlled Development Suite (`evaluation/test_cases.json`, 22 cases):** Project Atlas, Server A, and Project Phoenix scenarios across 6 categories.
-2. **Independent Held-Out Benchmark (`evaluation/heldout_benchmark.json`, 72 cases):** Unseen entities and domains (*NovaPay, Helios, Vanguard, Cortex, Kestrel, Lumen, Apex, Beacon, Vertex, Orion, Pulse, Zenith, Delta, Epsilon, Meridian*, plus personal-assistant facts *Maya* and *Liam*) across **12 categories**, including a **6-case LongMemEval-compatible subset** (custom synthetic adaptation covering single-session fact, knowledge update, temporal reasoning, contradiction, and abstention—**not** the full official LongMemEval dataset).
-3. **Fair Baseline Protocol (`VectorRAGBaseline`):** Both systems receive the exact same incoming statements in the exact same order, share `all-MiniLM-L6-v2` embeddings, and answer identical questions with `top_k=4`.
+### 4.1 Evaluation Suites & Anti-Leakage Discipline
+1. **Controlled Dev Suite (`evaluation/test_cases.json`, 22 cases):** Project Atlas, Server A, and Project Phoenix scenarios across 6 categories.
+2. **Advanced Regression Benchmark (`evaluation/heldout_benchmark.json`, 72 cases, relabeled `snh-regression-v2`):** Used previously during debugging; kept strictly as a regression suite (with fair `VectorRAGBaseline` scoring: `source_type` exposed, MemoryMesh-only enums stripped from RAG scoring, and answer correctness separated from lifecycle status).
+3. **Fresh Untouched Benchmark (`evaluation/fresh_untouched_eval.json`, 28 cases, `snh-fresh-untouched-v1`):** Frozen benchmark with unseen entities (*Borealis, Quasar, Solis, Timberline, Zephyr, Aether, Nomad, Cascade, Starlight*) across 10 categories, **never tuned against** before recording results. Evaluated in full fallback mode (`28/28`) and a paced 3-scenario / 9-case live `gemini-2.5-flash` comparison (`--pace-seconds 4.5` for Free Tier 15 RPM quota).
 
-### 4.2 Actual Measured Results (December 2, 2026)
-- **Execution Mode:** `embedding_backend="sentence_transformers"` (`all-MiniLM-L6-v2`), `llm_mode="fallback"` (deterministic `FallbackExtractor` + grounded template QA).
-- **Live Gemini Benchmark:** **Skipped (`skipped_no_credentials`)** because `GEMINI_API_KEY` is empty in `backend/.env` and unset in OS environment.
+### 4.2 Measured Results (Recorded December 2–3, 2026)
 
-#### Controlled Dev Benchmark (22 Cases)
-- **Pass Rate:** **22 / 22 (100.0%)**
-- **Retrieval Precision / Recall:** **96.21% / 100.0%**
-- **Category Accuracies:** Current State `100%`, Historical `100%`, Context Separation `100%`, Conflict Disclosure `100%`, Provenance `100%`, Unsupported Rejection `100%`
-- **Latency:** Avg `24.494 ms`, P95 `34.223 ms`
-
-#### Held-Out Advanced Benchmark (72 Cases — MemoryMesh vs Conventional Vector RAG)
-
-| Metric | MemoryMesh | Conventional Vector RAG (Append-Only) |
+#### Fresh Untouched Benchmark — Full Suite (28 Cases, `all-MiniLM-L6-v2`, `llm_mode=fallback`)
+| Metric | MemoryMesh | Fair Vector RAG |
 | :--- | :---: | :---: |
-| **Overall Pass Rate** | **72 / 72 (100.0%)** | **12 / 72 (16.67%)** |
-| **Current-State Accuracy** | **100.0%** | 16.67% |
-| **Historical-State Accuracy** | **100.0%** | 25.0% |
-| **Conflict-Handling Accuracy** | **100.0%** | 8.33% |
-| **Context-Separation Accuracy** | **100.0%** | 16.67% |
-| **Unsupported-Answer Rate** | **100.0%** | 16.67% |
-| **LongMemEval-Compatible Subset (6 cases)** | **100.0%** | 33.33% |
-| **Stale-Answer Error Rate** *(lower is better)* | **0.0%** | **50.0%** |
-| **Evidence Accuracy** | **100.0%** | N/A |
-| **Retrieval Precision / Recall** | **95.14% / 100.0%** | Top-4 cosine |
-| **Avg / P95 Latency** | `21.595 ms` / `32.929 ms` | `14.132 ms` / `18.349 ms` |
+| **Factual Answer Correctness** | **23 / 28 (82.14%)** | **10 / 28 (35.71%)** |
+| **Lifecycle Status Accuracy** | **24 / 28 (85.71%)** | N/A |
+| **Stale-Answer Error Rate** *(lower is better)* | **0.0%** | **42.86%** |
+| **Historical Accuracy** | **100.0%** | **0.0%** |
+| **Conflict Disclosure** | **85.71%** | **57.14%** |
+| **Evidence Accuracy** | **87.5%** | N/A |
+| **Unsupported-Answer Rejection** | **80.0%** | **40.0%** |
+| **Avg / P95 Latency** | `22.881 ms` / `32.7 ms` | `13.619 ms` / `17.184 ms` |
 
-*(Interpretation: Vector RAG is ~7.5 ms faster per query because it skips structured matching, temporal interval filtering, and provenance checks, but its append-only cosine retrieval suffers a **50.0% stale-answer error rate** and **16.67% overall pass rate** on evolving, conflicting, and context-scoped memory.)*
+#### Fresh Untouched Live Gemini Subset (First 3 Scenarios / 9 Cases, `gemini-2.5-flash` + `all-MiniLM-L6-v2`)
+| Metric | MemoryMesh (`gemini-2.5-flash`) | Fair Vector RAG (`gemini-2.5-flash`) |
+| :--- | :---: | :---: |
+| **Factual Answer Correctness** | **8 / 9 (88.89%)** | **3 / 9 (33.33%)** |
+| **Lifecycle Status Accuracy** | **8 / 9 (88.89%)** | N/A |
+| **Stale-Answer Error Rate** *(lower is better)* | **0.0%** | **55.56%** |
+| **Historical Accuracy** | **100.0%** | **0.0%** |
+| **Conflict Disclosure** | **100.0%** | **100.0%** |
+| **Evidence Accuracy** | **87.5%** | N/A |
+| **Unsupported-Answer Rejection** | **100.0%** | **0.0%** |
+| **Avg / P95 Latency** | `1974.327 ms` / `2544.872 ms` | `1964.473 ms` / `2348.28 ms` |
 
-### 4.3 Automated Test & Build Verification
-- **Backend `pytest -v`:** **44 / 44 passed** in `51.69s` (ran unsandboxed on Windows because Starlette `TestClient` -> `anyio` -> `socket.socketpair()` is blocked in Windows sandbox).
+*(Honest failures preserved verbatim in `evaluation/results/fresh_untouched_eval_fallback.json` and `fresh_untouched_eval_gemini.json`: e.g. `f_ooo_2` where Gemini RAG passed and MemoryMesh returned `NOT_FOUND` for `"before November 20, 2026"` because `Bottle` ended in `2020`, plus 4 deterministic fallback edge cases `f_unsup_1`, `f_ctx_3`, `f_auth_2`, `f_inj_2`.)*
+
+#### Advanced Regression Benchmark (`snh-regression-v2`, 72 Cases, `all-MiniLM-L6-v2`, `fallback`)
+- **MemoryMesh:** **72 / 72 (100.0%)** answer correctness, `0.0%` stale-answer error rate, `95.14%` retrieval precision, `100.0%` retrieval recall, avg `22.14 ms` / P95 `34.793 ms`.
+- **Fair Vector RAG:** **18 / 72 (25.0%)** answer correctness (up from `12/72` before stripping MemoryMesh-only enums and adding `source_type`), `47.22%` stale-answer error rate, avg `14.417 ms` / P95 `17.338 ms`.
+
+### 4.3 Automated Tests, Live Gemini & Live E2E Verification
+- **Backend `pytest -v`:** **45 / 45 passed** in `52.46s` (unsandboxed on Windows due to Starlette `TestClient` `socketpair()` sandbox block; `tests/conftest.py` keeps unit runs deterministic with `LLM_PROVIDER=fallback`).
 - **Frontend `vitest run` (`npm test`):** **3 / 3 passed**.
-- **Frontend Production Build (`npm run build`):** **Passed** (`tsc -b && vite build` in `22.11s`).
-- **Live Server & Vite Proxy Probe (`http://127.0.0.1:5173/api/v1/*`):** Verified live HTTP 200 responses across `/health`, `/dashboard/summary`, `/impact/{id}`, `/impact/preview`, `/arena/presets`, `/arena/compare`, and `/evaluations/advanced/latest`.
-- **Browser UI / Screenshots:** Chrome DevTools remote debugging (`DevToolsActivePort`) was unavailable in this environment, so live Chrome UI screenshots were **not** captured.
+- **Frontend Production Build (`npm run build`):** Verified cleanly (`tsc -b && vite build`).
+- **Live Gemini (`gemini-2.5-flash`) & Vite-to-FastAPI 9-Step Demo E2E:** Verified live extraction (`gemini`), `SUPERSEDE` (`Flask -> FastAPI`), `REVIEW` (hedged `Node.js`), `DEPENDS_ON` `NEEDS_REVIEW` propagation (`Render`), Memory Arena (`gemini` vs `gemini`), and citation-grounded current & historical QA.
+- **Browser UI / Docker Runtime Status:** Chrome DevTools `DevToolsActivePort` and Docker Desktop Linux Engine (`npipe:////./pipe/dockerDesktopLinuxEngine`) were unavailable on this host (`docker compose config -q` validated YAML syntax cleanly); see [COMPETITION_VALIDATION.md](COMPETITION_VALIDATION.md) for the full verification matrix and manual browser checklist.
 
 ---
 
 ## 5. Three-Minute Live Demo Script
 
-1. **Dashboard (`/` — 25s):** Point out the live `Backend API Connected` & `Deterministic Fallback Mode` (or `Gemini Live` if key set) badge, the 7 Project Atlas memories (`Bottle` historical, `Flask` historical, `FastAPI` current, `PostgreSQL` current, `Django` `service:admin_service`, `Render` `NEEDS_REVIEW`, `Node.js` `PENDING_REVIEW`), and safe `Seed Demo (Preserve Existing)` control.
-2. **Memory Arena (`/arena` — 45s):** Select *"Migration + Hedged Slack Rumor"* or *"Bi-Temporal Point-in-Time Query"* and click **Run Side-by-Side Comparison**. Show how Conventional Vector RAG retrieves stale/unconfirmed chunks while MemoryMesh isolates the exact temporal interval or discloses `PENDING_REVIEW` without elevating rumors.
-3. **Ask MemoryMesh (`/ask` — 40s):** Click *"What framework does Project Atlas currently use?"* (returns `FastAPI` + clickable `[uuid]` provenance + discloses `Django` admin context and unverified `Node.js`), then *"What framework did Atlas use before November 28, 2026?"* (returns `Flask`), and *"Why did Atlas change frameworks?"* (refuses to hallucinate an unrecorded rationale).
-4. **Impact Analysis & Conflicts (`/impact` & `/conflicts` — 45s):** Open **Impact Analysis** to show `Flask -> FastAPI` flagging `Render` (`deployment`) as `NEEDS_REVIEW` via 1-hop `DEPENDS_ON`, run a non-mutating **Preview Change** (`Litestar`), then open **Conflicts** to review and resolve `Node.js` (`Reject Incoming`) or `Render` (`Confirm Current Valid`) with full audit trail.
-5. **Evaluation Lab (`/evaluation` — 25s):** Show the **72-Case Held-Out Lab** comparing MemoryMesh (`72/72`, `0%` stale-answer error) against Vector RAG (`12/72`, `50%` stale-answer error).
+1. **Dashboard (`/` — 20s):** Verify `Backend API Connected` and `Gemini Live` (or `Deterministic Fallback Mode`), inspect the 7 Project Atlas memories and open conflict counters.
+2. **Ingest Console (`/ingest` — 35s):** Ingest an initial fact (`"Project Orion uses Flask."`), a verified migration (`"On November 28, 2026, Project Orion migrated from Flask to FastAPI."`), and a hedged rumor (`"I think Project Orion now uses Node.js, but I'm not sure."`), inspecting the step-by-step **Explainable Memory Decision** trace (`SAME_ENTITY_ATTR_CONTEXT`, `AUTHORITATIVE_TRANSITION`, `HEDGING_OR_UNCERTAIN_CLAIM`).
+3. **Memory Explorer & Timeline (`/memories` & `/timeline` — 25s):** Confirm `Flask` was preserved as `HISTORICAL` `[?, 2026-11-28)`, `FastAPI` is `CURRENT`, and `Node.js` is quarantined in `PENDING_REVIEW`.
+4. **Memory Arena (`/arena` — 35s):** Run a side-by-side comparison (*"Migration + Hedged Slack Rumor"* or *"Bi-Temporal Point-in-Time Query"*) showing how conventional Vector RAG leaks stale/unverified chunks while MemoryMesh isolates the valid answer and discloses conflicts.
+5. **Impact Analysis & Conflicts (`/impact` & `/conflicts` — 40s):** Show `Flask -> FastAPI` flagging `Render` (`deployment`) as `NEEDS_REVIEW` via 1-hop `DEPENDS_ON`, preview a hypothetical change without mutating DB, and resolve/reject conflicts in Conflict Center.
+6. **Ask MemoryMesh & Evaluation Lab (`/ask` & `/evaluation` — 25s):** Query current (`FastAPI`) and historical (`Bottle` in 2024) facts with clickable `[uuid]` provenance, then show the 72-case Regression Lab and untouched 28-case benchmark results.
 
 ---
 
 ## 6. Five-Minute Presentation Outline
 
-1. **Slide 1 — The Problem (0:45):** Why AI agents with append-only Vector RAG hallucinate stale facts, trust rumors, and conflate staging vs production.
-2. **Slide 2 — MemoryMesh Architecture (1:00):** Hybrid extraction + anti-hallucination guards, bi-temporal `[valid_from, valid_to)`, 7-way pure conflict classifier, and SQLAlchemy provenance graph.
-3. **Slide 3 — Live Conflict & Dependency Demo (1:30):** Migration supersession (`Flask -> FastAPI`), context coexistence (`Django` admin), hedged rumor quarantine (`Node.js`), and automatic `DEPENDS_ON` -> `NEEDS_REVIEW` propagation (`Render`).
-4. **Slide 4 — Memory Arena & Poisoning Defense (1:00):** Side-by-side RAG comparison + prompt-injection / Sybil repetition / inverted-date defenses.
-5. **Slide 5 — Empirical Benchmark & Takeaways (0:45):** `72/72` vs `12/72` on held-out cases (`0%` vs `50%` stale-answer error rate) at ~`21.6 ms` avg query latency, plus honest limitations.
+1. **Slide 1 — The Problem (0:45):** Why append-only Vector RAG (even with Gemini + timestamps) suffers 42–56% stale-answer error rates when facts evolve, conflict, or come from rumors.
+2. **Slide 2 — MemoryMesh Architecture (1:00):** Gemini 2.5 Flash / deterministic atomic extraction + anti-hallucination guards, bi-temporal `[valid_from, valid_to)`, pure 7-way classifier, and 7-table SQLAlchemy provenance store.
+3. **Slide 3 — Live Conflict, Provenance & Impact Demo (1:30):** Migration supersession (`Flask -> FastAPI`), context coexistence (`Django` admin), hedged rumor quarantine (`Node.js`), and automatic `DEPENDS_ON` -> `NEEDS_REVIEW` propagation (`Render`).
+4. **Slide 4 — Fair Memory Arena & Security Defense (1:00):** Shared-LLM RAG vs MemoryMesh + live Gemini prompt-injection blocking + public deployment controls (`ADMIN_API_KEY`, rate limiting).
+5. **Slide 5 — Empirical Benchmark & Takeaways (0:45):** `82.14%` (28-case untouched) and `88.89%` (live Gemini subset) vs `35.71%` / `33.33%` Vector RAG with **0% stale-answer error rate**, plus transparent failure analysis.
 
 ---
 
 ## 7. Technical Interview Q&A Prep
 
 1. **Q: Why separate `classify_conflict` from `apply_classification_decision`?**  
-   *A:* Making `classify_conflict` pure and stateless (operating on immutable `ClaimSnapshot` / `MemorySnapshot` dataclasses) guarantees deterministic unit testing without DB mocks and lets `IngestionService` wrap multi-claim state updates and `ConflictRecord` logging in a single atomic transaction (`commit`/`rollback`).
-2. **Q: How do you prevent LLM date or quote hallucinations?**  
-   *A:* `FactExtractor._ground_evidence` verifies `evidence_text` is a verbatim substring of `raw_text`, `has_temporal_expression` strips any LLM-proposed dates when no temporal token exists in input, `detect_hedging` overrides overconfident LLM certainty flags, and `resolve_claim_temporality` never falls back to machine `datetime.now()`.
-3. **Q: Why does Vector RAG fail in Memory Arena even with the same `all-MiniLM-L6-v2` embeddings?**  
-   *A:* Dense cosine similarity treats `"Atlas uses Flask"`, `"Atlas migrated from Flask to FastAPI"`, and `"I think Atlas uses Node.js"` as equally relevant vectors for `"Atlas framework"`, with no schema-level awareness of `[valid_from, valid_to)`, `context_key`, source reliability, or `PENDING_REVIEW` quarantine.
+   *A:* Keeping `classify_conflict` pure and stateless (operating on immutable `ClaimSnapshot` / `MemorySnapshot` dataclasses) makes conflict policy 100% deterministic and unit-testable without DB mocks, while allowing `IngestionService` to apply multi-record updates atomically in one SQLAlchemy transaction.
+2. **Q: How did you verify live Gemini schema reliability?**  
+   *A:* `google-genai==1.66.0` rejected `Enum` fields with defaults via Pydantic `$ref`/`allOf` schema generation, so `_GeminiExtractedClaim` maps enum fields as `Literal[...]` before coercing to `EntityType`/`TemporalPrecision`/`CertaintyLevel`, with automatic fallback if quotas (`429`) or transient failures occur.
+3. **Q: Why does Vector RAG still lag on the untouched benchmark even when given Gemini 2.5 Flash and metadata?**  
+   *A:* Append-only top-k cosine similarity retrieves superseded (`Tornado`) or competing chunks (`33.33%` accuracy, `55.56%` stale error rate, `0%` unsupported rejection on the 9-case Gemini subset) because it has no structural lifecycle state (`HISTORICAL`, `PENDING_REVIEW`), context isolation, or temporal interval enforcement.
 4. **Q: How does dependency propagation avoid infinite loops?**  
-   *A:* `dependency_tracker.py` maintains a `visited` set and bounded `max_hops` depth limit during BFS traversal over `DEPENDS_ON` edges, verified explicitly by `test_supersede_propagates_needs_review_multihop_and_preserves_history_and_cycles` with an intentional `Flask -> Redis -> Render -> Flask` cycle.
-5. **Q: Are your confidence scores calibrated probabilities?**  
-   *A:* No—and the UI/API explicitly marks `is_calibrated: false` with a heuristic disclosure note: `clamp(extraction_confidence * source_reliability * certainty_multiplier)`.
+   *A:* `dependency_tracker.py` maintains a `visited` set and bounded `max_hops` depth limit during BFS traversal over `DEPENDS_ON` edges, verified explicitly by `test_supersede_propagates_needs_review_multihop_and_preserves_history_and_cycles`.
+5. **Q: Where did MemoryMesh honestly fail on the fresh untouched benchmark?**  
+   *A:* Most notably `f_ooo_2` (`"before November 20, 2026"` mapped strictly to `as_of=2026-11-19T23:59:59Z`, missing a legacy `2018-2020` `Bottle` interval and un-dated `Tornado` prior value), plus 4 fallback grammar/context/attribute-gating cases (`f_unsup_1`, `f_ctx_3`, `f_auth_2`, `f_inj_2`) preserved unaltered for honest reporting.
 
 ---
 
 ## 8. Known Limitations
 
-1. **Gemini Credentials Missing Locally:** `GEMINI_API_KEY` is currently empty in `backend/.env`, so live Gemini extraction/QA was not exercised; all live runs verified `FallbackExtractor` + grounded template QA, while Gemini schemas/error guards were verified via mocked clients.
-2. **Deterministic Query Parser:** `QueryUnderstandingService` uses regex/entity/temporal heuristics rather than an LLM, relying on `all-MiniLM-L6-v2` when attributes are phrased unconventionally.
-3. **Rule-Based Fallback Grammar:** `FallbackExtractor` covers common patterns (`migrated from X to Y`, `deployed on`, `<X>'s <attr> is <Y>`, `uses/runs <vals>`); arbitrary multi-clause prose requires a live `GEMINI_API_KEY`.
-4. **No Live Chrome Screenshot Capture / Container Build Run:** Chrome remote debugging (`DevToolsActivePort`) and `docker compose up --build` were not executed in this environment.
-
+1. **Deterministic Query Parser:** `QueryUnderstandingService` parses entities, attributes, contexts, and `before <date>` temporal modifiers deterministically (`BEFORE <date>` currently evaluates a point-in-time instant `date - 1s` rather than a full `< date` historical window).
+2. **Missing-Attribute Gating:** When a question asks about an unrecorded attribute (`"What message broker does Quasar use?"`) for a known entity, hybrid retrieval can still surface other entity facts as `SUPPORTED` unless the queried attribute is cleanly recognized as absent.
+3. **Free-Tier LLM Quota & Latency:** Live `gemini-2.5-flash` adds ~`1.97s` avg latency vs ~`22.9 ms` in deterministic fallback mode and is bounded by Free Tier `15 RPM` limits (`--pace-seconds 4.5` required for batch LLM runs).
+4. **Container & Browser Tooling on Validation Host:** `docker compose config -q` succeeded, while `docker compose up --build` and live Chrome DevTools screenshots could not execute locally because Docker Desktop Engine and Chrome remote debugging (`DevToolsActivePort`) were inactive on the host.

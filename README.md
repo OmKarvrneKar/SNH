@@ -9,7 +9,8 @@ Built for **SpectoV National Hackathon (SNH-AI-03)**.
 ```mermaid
 flowchart LR
   UI["React 18 + Vite Console (frontend/)"] -->|"/api/v1 HTTP/JSON"| API["FastAPI Router (backend/app/api/)"]
-  API --> EXT["FactExtractor (GeminiExtractor | FallbackExtractor) + Anti-Hallucination & Injection Guards"]
+  API --> SEC["Security Guards (Admin Key + Rate Limiter)"]
+  SEC --> EXT["FactExtractor (Gemini 2.5 Flash | FallbackExtractor) + Anti-Hallucination & Injection Guards"]
   EXT --> NORM["Normalizer + Bi-Temporal Resolver"]
   NORM --> MATCH["Matcher (Deterministic + all-MiniLM-L6-v2)"]
   MATCH --> CLS["7-Way Conflict Classifier"]
@@ -23,13 +24,14 @@ flowchart LR
 
 ## Core & Competitive Capabilities
 
-- **7-Way Deterministic Conflict Engine:** `INSERT`, `DUPLICATE_MERGE`, `SUPERSEDE`, `COEXIST`, `CONTRADICT`, `REJECT`, and `REVIEW`, decoupled from database transactions (`backend/app/services/conflict_engine/classifier.py`).
-- **Bi-Temporal Validity & Out-of-Order Protection:** Half-open `[valid_from, valid_to)` intervals (`EXACT_DATE`, `APPROXIMATE`, `FUTURE`, `UNKNOWN`), never inventing missing dates or falling back to machine clocks without explicit `reference_date`.
-- **Memory Arena (`/arena`):** Fair side-by-side comparison between conventional append-only Vector RAG and MemoryMesh using identical input order, shared `all-MiniLM-L6-v2` embeddings, equal top-k budget, latency tracking, and ground-truth scoring (`backend/app/services/arena/`).
+- **Live Gemini & Deterministic Extraction:** Structured Gemini (`gemini-2.5-flash`) extraction and grounded QA when `GEMINI_API_KEY` is configured (`LLM_PROVIDER=auto`), with graceful automatic fallback (`FallbackExtractor` and deterministic template QA) on API errors or offline execution.
+- **7-Way Deterministic Conflict Engine:** `INSERT`, `DUPLICATE_MERGE`, `SUPERSEDE`, `COEXIST`, `CONTRADICT`, `REJECT`, and `REVIEW`, decoupled cleanly from database transactions (`backend/app/services/conflict_engine/classifier.py`).
+- **Bi-Temporal Validity & Out-of-Order Protection:** Half-open `[valid_from, valid_to)` intervals (`EXACT_DATE`, `APPROXIMATE`, `FUTURE`, `UNKNOWN`), never inventing missing dates or falling back to machine clocks without an explicit `reference_date`.
+- **Memory Arena (`/arena`):** Fair side-by-side comparison between conventional append-only Vector RAG (`VectorRAGBaseline`) and MemoryMesh using identical statements, ordering, `all-MiniLM-L6-v2` embeddings, equivalent `source_type` / `reported_at` metadata, equal `top_k` budget, and shared LLM generation (`backend/app/services/arena/`).
 - **Memory Impact Analysis (`/impact`):** Automatic `DEPENDS_ON` linking (`deployment`, `backend_framework`, `cache`, `runtime_version`), cycle-safe bounded BFS (`max_hops`) flagging affected downstream memories as `NEEDS_REVIEW`, plus non-mutating change preview (`POST /api/v1/impact/preview`).
 - **Explainable Memory Decisions:** Every ingestion decision exposes matched candidate memories, context comparison, temporal overlap, deterministic rule identifiers, state transitions, created relationships, and uncalibrated heuristic confidence components.
-- **Memory Poisoning Resistance:** Guards against low-reliability sources, prompt injection / inline authority spoofing, same-source duplicate repetition confidence inflation, and contradictory temporal intervals (`valid_from >= valid_to`).
-- **Advanced Evaluation Lab (`/evaluation`):** Includes both the **22-case Controlled Dev Suite** (`evaluation/test_cases.json`) and a **72-case Held-Out Benchmark** (`evaluation/heldout_benchmark.json`) across 12 categories (including a 6-case LongMemEval-compatible subset) comparing MemoryMesh against Conventional Vector RAG.
+- **Memory Poisoning & Public-Access Guards:** Guards against low-reliability sources, prompt injection / inline authority spoofing, same-source duplicate repetition confidence inflation, contradictory temporal intervals (`valid_from >= valid_to`), unauthenticated destructive resets (`ADMIN_API_KEY` / `ALLOW_DESTRUCTIVE_DEMO_ROUTES`), and runaway LLM endpoint calls (`LLM_RATE_LIMIT_PER_MINUTE`).
+- **Evaluation Lab (`/evaluation`):** Interactive runner for the **72-case Advanced Regression Suite** (`evaluation/heldout_benchmark.json`) and **22-case Dev Suite** (`evaluation/test_cases.json`), alongside a frozen **28-case Fresh Untouched Benchmark** (`evaluation/fresh_untouched_eval.json`) tested under both fallback and live `gemini-2.5-flash`.
 
 ---
 
@@ -38,8 +40,8 @@ flowchart LR
 ### 1. Start the FastAPI Backend (Port `8000`)
 ```powershell
 cd e:\SNH\backend
-copy .env.example .env   # Optionally add GEMINI_API_KEY=...
-uvicorn app.main:app --reload
+copy .env.example .env   # Optionally set GEMINI_API_KEY=... (never commit .env)
+python -m uvicorn app.main:app --reload
 ```
 - API Docs: `http://127.0.0.1:8000/docs`
 - Health Check: `http://127.0.0.1:8000/api/v1/health`
@@ -56,19 +58,19 @@ Open `http://127.0.0.1:5173` in your browser.
 ### 3. Containerized Stack (`docker-compose.yml`)
 ```powershell
 cd e:\SNH
-copy .env.production.example .env
+copy .env.production.example .env   # Set strong POSTGRES_PASSWORD, ADMIN_API_KEY, and ALLOW_DESTRUCTIVE_DEMO_ROUTES=false
 docker compose up -d --build
 ```
-Open `http://127.0.0.1:3000` (Nginx serves the React app and proxies `/api/` to FastAPI + PostgreSQL 16).
+Open `http://127.0.0.1:3000` (Nginx serves the React production bundle and proxies `/api/` to FastAPI + PostgreSQL 16).
 
 ---
 
-## Verification & Benchmarks
+## Verification & Measured Benchmarks
 
 ```powershell
-# Backend tests (44 tests)
+# Backend tests (45 tests, deterministic offline fixture)
 cd e:\SNH\backend
-pytest -v
+python -m pytest -v
 
 # Frontend unit tests & production build
 cd e:\SNH\frontend
@@ -79,16 +81,28 @@ npm run build
 cd e:\SNH
 python evaluation/run_evaluation.py --backend sentence_transformers --save
 
-# Held-out 72-case MemoryMesh vs Vector RAG benchmark
+# Fair 72-case Advanced Regression Suite (MemoryMesh vs Vector RAG)
 cd e:\SNH
 python evaluation/run_advanced_evaluation.py --backend sentence_transformers --save
+
+# Fresh Untouched 28-case Evaluation (fallback & live Gemini 3-scenario subset)
+python evaluation/run_fresh_evaluation.py --backend sentence_transformers --llm-mode fallback --save
+python evaluation/run_fresh_evaluation.py --backend sentence_transformers --llm-mode gemini --gemini-subset --max-scenarios 3 --pace-seconds 4.5 --save
 ```
+
+| Benchmark | MemoryMesh | Fair Vector RAG | Notes |
+| :--- | :---: | :---: | :--- |
+| **Fresh Untouched (28 cases, fallback)** | **23/28 (82.14%)** · `0.0%` stale | **10/28 (35.71%)** · `42.86%` stale | Unfamiliar entities, never tuned (`all-MiniLM-L6-v2`) |
+| **Fresh Untouched Subset (9 cases, Gemini `2.5-flash`)** | **8/9 (88.89%)** · `0.0%` stale | **3/9 (33.33%)** · `55.56%` stale | Same LLM & metadata, paced `4.5s` for 15 RPM Free Tier |
+| **Advanced Regression (72 cases, fallback)** | **72/72 (100.0%)** · `0.0%` stale | **18/72 (25.0%)** · `47.22%` stale | Relabeled `snh-regression-v2` after fair baseline scoring audit |
+| **Controlled Dev Suite (22 cases)** | **22/22 (100.0%)** | — | Retrieval P/R verified (`96.21% / 100.0%` hash; `all-MiniLM-L6-v2` supported) |
 
 ---
 
-## Current Operational Status & Known Limitations
+## Documentation & Operational Notes
 
-1. **LLM Mode (`auto` -> `fallback` without key):** When `GEMINI_API_KEY` is empty in `backend/.env`, `LLM_PROVIDER=auto` runs deterministic `FallbackExtractor` and template `GroundedQAService` (reflected live on `/api/v1/health` and the sidebar badge). Live Gemini API calls require supplying a valid `GEMINI_API_KEY`.
-2. **Deterministic Query Understanding:** `QueryUnderstandingService` uses deterministic regex/entity/temporal parsing rather than an LLM call; open-domain paraphrases rely on semantic embedding similarity (`all-MiniLM-L6-v2`).
-3. **Docker Compose Runtime:** `docker-compose.yml`, `backend/Dockerfile`, `frontend/Dockerfile`, and `frontend/nginx.conf` pass static Compose config validation; full multi-container Docker startup should be smoke-tested on a host with Docker Desktop running if deploying via containers.
-4. **Full Engineering Report:** See [FINAL_REPORT.md](FINAL_REPORT.md) for architecture details, threat model, benchmark results, demo script, presentation outline, and technical Q&A.
+- **[COMPETITION_VALIDATION.md](COMPETITION_VALIDATION.md):** Complete competition audit—live Gemini verification, fair RAG audit, fresh untouched benchmark analysis, 9-step live demo E2E trace, manual browser checklist, and public-deployment security review.
+- **[FINAL_REPORT.md](FINAL_REPORT.md):** Technical architecture report, threat model, presentation outline, and judge Q&A prep.
+- **[docs/DEVELOPER_GUIDE.md](docs/DEVELOPER_GUIDE.md):** Concise code map, data flow, extension points, and production deployment controls (`ADMIN_API_KEY`, `ALLOW_DESTRUCTIVE_DEMO_ROUTES`, `LLM_RATE_LIMIT_PER_MINUTE`).
+- **Docker Compose Verification Note:** `docker compose config -q` validated the stack configuration cleanly; full container build/runtime startup requires an active Docker Engine daemon (Docker Desktop Linux engine was stopped on the validation Windows host).
+- **Browser Automation Note:** Automated Chrome DevTools connection was blocked by missing `DevToolsActivePort`; all 10 frontend SPA routes, production `vite build`, unit tests, and full Vite-to-FastAPI live HTTP E2E flows passed, and a manual UI checklist is included in [COMPETITION_VALIDATION.md](COMPETITION_VALIDATION.md).
