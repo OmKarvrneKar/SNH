@@ -65,6 +65,7 @@ class ClaimSnapshot:
     effective_confidence: float
     source_reliability: float
     evidence_text: str
+    reference_now: Optional[datetime] = None
 
 
 @dataclass(frozen=True)
@@ -318,9 +319,12 @@ def classify_conflict(
     target = _pick_primary_active_target(claim, same_context_active)
     assert target is not None
 
-    # 5a: Temporal non-overlap (e.g., incoming historical fact ending before current valid_from) -> INSERT historical
-    if not intervals_overlap(target.valid_from, target.valid_to, claim.valid_from, claim.valid_to):
-        trace.extend(["SAME_ENTITY_ATTR_CONTEXT", "NON_OVERLAPPING_INTERVAL", "OUTCOME_INSERT_HISTORICAL"])
+    # 5a: Bounded past historical claim (valid_to already ended) or non-overlapping interval -> INSERT as HISTORICAL
+    claim_vt = ensure_utc(claim.valid_to)
+    ref_now = ensure_utc(claim.reference_now)
+    is_closed_past = claim_vt is not None and (ref_now is None or claim_vt <= ref_now)
+    if is_closed_past or not intervals_overlap(target.valid_from, target.valid_to, claim.valid_from, claim.valid_to):
+        trace.extend(["SAME_ENTITY_ATTR_CONTEXT", "NON_OVERLAPPING_OR_CLOSED_PAST_INTERVAL", "OUTCOME_INSERT_HISTORICAL"])
         return ClassificationDecision(
             resolution=ResolutionCategory.INSERT,
             resolution_state=ResolutionState.AUTO_RESOLVED,
@@ -330,8 +334,8 @@ def classify_conflict(
             incoming_verification_status=VerificationStatus.CONFIRMED,
             rule_trace=trace,
             reasoning_summary=(
-                f"Inserted non-overlapping historical fact '{claim.raw_value}' without altering active memory "
-                f"'{target.raw_value}'."
+                f"Inserted closed/non-overlapping historical fact '{claim.raw_value}' as HISTORICAL "
+                f"without altering active memory '{target.raw_value}'."
             ),
         )
 

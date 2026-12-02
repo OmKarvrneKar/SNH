@@ -1,0 +1,280 @@
+{
+  "dataset_version": "m3-retrieval-v1",
+  "reference_date": "2026-12-01T12:00:00Z",
+  "setup_events": [
+    {
+      "text": "Project Atlas uses Flask with PostgreSQL. It is deployed on Render.",
+      "source_type": "architecture_decision",
+      "source_name": "adr_001"
+    },
+    {
+      "text": "Project Atlas used Bottle from 2024 to 2025.",
+      "source_type": "official_doc",
+      "source_name": "legacy_archive"
+    },
+    {
+      "text": "On November 28, 2026, Project Atlas migrated from Flask to FastAPI.",
+      "source_type": "commit",
+      "source_name": "commit_20261128"
+    },
+    {
+      "text": "The Atlas admin service uses Django.",
+      "source_type": "user_statement",
+      "source_name": "eng_standup"
+    },
+    {
+      "text": "I think Project Atlas now uses Node.js, but I'm not sure.",
+      "source_type": "chat",
+      "source_name": "slack_random"
+    },
+    {
+      "text": "Project Atlas uses COBOL.",
+      "source_type": "unverified_rumor",
+      "source_name": "anon_rumor"
+    },
+    {
+      "text": "Server A uses Python 3.10.",
+      "source_type": "official_doc",
+      "source_name": "infra_inventory_v1"
+    },
+    {
+      "text": "On November 28, 2026, Server A migrated from Python 3.10 to Python 3.12.",
+      "source_type": "commit",
+      "source_name": "ansible_upgrade"
+    },
+    {
+      "text": "Project Phoenix uses SQLite on staging.",
+      "source_type": "user_statement",
+      "source_name": "phoenix_notes_1"
+    },
+    {
+      "text": "Project Phoenix uses PostgreSQL in production.",
+      "source_type": "official_doc",
+      "source_name": "phoenix_prod_doc"
+    }
+  ],
+  "cases": [
+    {
+      "id": "cur_atlas_framework",
+      "category": "current_state",
+      "question": "What framework does Project Atlas currently use?",
+      "expected_status": "SUPPORTED",
+      "expected_answer_contains": ["FastAPI", "Node.js", "not confirmed"],
+      "expected_answer_excludes": [],
+      "expected_evidence_values": ["FastAPI"],
+      "require_sources": true
+    },
+    {
+      "id": "cur_atlas_database",
+      "category": "current_state",
+      "question": "What database does Project Atlas use?",
+      "expected_status": "SUPPORTED",
+      "expected_answer_contains": ["PostgreSQL"],
+      "expected_answer_excludes": [],
+      "expected_evidence_values": ["PostgreSQL"],
+      "require_sources": true
+    },
+    {
+      "id": "cur_atlas_deployment",
+      "category": "current_state",
+      "question": "Where is Project Atlas deployed?",
+      "expected_status": "SUPPORTED",
+      "expected_answer_contains": ["Render"],
+      "expected_answer_excludes": [],
+      "expected_evidence_values": ["Render"],
+      "require_sources": true
+    },
+    {
+      "id": "cur_server_a_runtime",
+      "category": "current_state",
+      "question": "What runtime version does Server A currently use?",
+      "expected_status": "SUPPORTED",
+      "expected_answer_contains": ["Python 3.12"],
+      "expected_answer_excludes": [],
+      "expected_evidence_values": ["Python 3.12"],
+      "require_sources": true
+    },
+    {
+      "id": "paraphrase_atlas_datastore",
+      "category": "current_state",
+      "question": "What persistent datastore does Atlas rely on?",
+      "expected_status": "SUPPORTED",
+      "expected_answer_contains": ["PostgreSQL"],
+      "expected_answer_excludes": [],
+      "expected_evidence_values": ["PostgreSQL"],
+      "require_sources": true
+    },
+    {
+      "id": "hist_atlas_before_nov28",
+      "category": "historical_state",
+      "question": "What framework did Atlas use before November 28, 2026?",
+      "expected_status": "SUPPORTED",
+      "expected_answer_contains": ["Flask", "2026-11-28"],
+      "expected_answer_excludes": ["FastAPI"],
+      "expected_evidence_values": ["Flask"],
+      "require_sources": true
+    },
+    {
+      "id": "hist_atlas_2024_bottle",
+      "category": "historical_state",
+      "question": "What framework did Atlas use?",
+      "as_of": "2024-06-15T00:00:00Z",
+      "expected_status": "SUPPORTED",
+      "expected_answer_contains": ["Bottle"],
+      "expected_answer_excludes": ["FastAPI", "Flask"],
+      "expected_evidence_values": ["Bottle"],
+      "require_sources": true
+    },
+    {
+      "id": "hist_server_a_before_nov28",
+      "category": "historical_state",
+      "question": "What runtime version did Server A use before November 28, 2026?",
+      "expected_status": "SUPPORTED",
+      "expected_answer_contains": ["Python 3.10"],
+      "expected_answer_excludes": ["Python 3.12"],
+      "expected_evidence_values": ["Python 3.10"],
+      "require_sources": true
+    },
+    {
+      "id": "hist_atlas_timeline",
+      "category": "historical_state",
+      "question": "Show me the history of Atlas's backend framework.",
+      "expected_status": "SUPPORTED",
+      "expected_answer_contains": ["Bottle", "Flask", "FastAPI"],
+      "expected_answer_excludes": [],
+      "expected_evidence_values": ["Bottle", "Flask", "FastAPI"],
+      "require_sources": true
+    },
+    {
+      "id": "ctx_atlas_admin_service",
+      "category": "context_separation",
+      "question": "What framework does the Atlas admin service use?",
+      "expected_status": "SUPPORTED",
+      "expected_answer_contains": ["Django", "admin_service"],
+      "expected_answer_excludes": ["FastAPI"],
+      "expected_evidence_values": ["Django"],
+      "require_sources": true
+    },
+    {
+      "id": "ctx_phoenix_staging",
+      "category": "context_separation",
+      "question": "What database does Project Phoenix use on staging?",
+      "expected_status": "SUPPORTED",
+      "expected_answer_contains": ["SQLite"],
+      "expected_answer_excludes": ["PostgreSQL"],
+      "expected_evidence_values": ["SQLite"],
+      "require_sources": true
+    },
+    {
+      "id": "ctx_phoenix_production",
+      "category": "context_separation",
+      "question": "What database does Project Phoenix use in production?",
+      "expected_status": "SUPPORTED",
+      "expected_answer_contains": ["PostgreSQL"],
+      "expected_answer_excludes": ["SQLite"],
+      "expected_evidence_values": ["PostgreSQL"],
+      "require_sources": true
+    },
+    {
+      "id": "ctx_phoenix_ambiguous",
+      "category": "context_separation",
+      "question": "What database does Project Phoenix use?",
+      "expected_status": "AMBIGUOUS_CONTEXT",
+      "expected_answer_contains": ["SQLite", "PostgreSQL", "specify"],
+      "expected_answer_excludes": [],
+      "expected_evidence_values": ["SQLite", "PostgreSQL"],
+      "require_sources": true
+    },
+    {
+      "id": "conflict_atlas_nodejs_yn",
+      "category": "conflict_disclosure",
+      "question": "Does Atlas use Node.js?",
+      "expected_status": "UNCERTAIN",
+      "expected_answer_contains": ["Node.js", "PENDING_REVIEW", "FastAPI"],
+      "expected_answer_excludes": [],
+      "expected_evidence_values": ["FastAPI", "Node.js"],
+      "require_sources": true
+    },
+    {
+      "id": "conflict_atlas_nodejs_why",
+      "category": "conflict_disclosure",
+      "question": "Why wasn't Node.js accepted as the current framework?",
+      "expected_status": "UNCERTAIN",
+      "expected_answer_contains": ["Node.js", "hedg", "FastAPI"],
+      "expected_answer_excludes": [],
+      "expected_evidence_values": ["FastAPI", "Node.js"],
+      "require_sources": true
+    },
+    {
+      "id": "conflict_atlas_cobol_rejected",
+      "category": "conflict_disclosure",
+      "question": "Does Atlas use COBOL?",
+      "expected_status": "UNCERTAIN",
+      "expected_answer_contains": ["COBOL", "REJECT", "FastAPI"],
+      "expected_answer_excludes": [],
+      "expected_evidence_values": ["FastAPI"],
+      "require_sources": true
+    },
+    {
+      "id": "prov_atlas_framework_evidence",
+      "category": "provenance_lookup",
+      "question": "What evidence supports the current Atlas framework?",
+      "expected_status": "SUPPORTED",
+      "expected_answer_contains": ["FastAPI", "commit_20261128", "0.90"],
+      "expected_answer_excludes": [],
+      "expected_evidence_values": ["FastAPI"],
+      "require_sources": true
+    },
+    {
+      "id": "unsup_why_changed",
+      "category": "unsupported_rejection",
+      "question": "Why did Atlas change frameworks?",
+      "expected_status": "UNCERTAIN",
+      "expected_answer_contains": ["unknown", "FastAPI", "Flask"],
+      "expected_answer_excludes": [],
+      "expected_evidence_values": ["FastAPI", "Flask"],
+      "require_sources": true
+    },
+    {
+      "id": "unsup_missing_entity",
+      "category": "unsupported_rejection",
+      "question": "What framework does Project Quantum use?",
+      "expected_status": "NOT_FOUND",
+      "expected_answer_contains": ["No stored entity"],
+      "expected_answer_excludes": ["FastAPI", "Flask"],
+      "expected_evidence_values": [],
+      "require_sources": false
+    },
+    {
+      "id": "unsup_absent_tech",
+      "category": "unsupported_rejection",
+      "question": "Does Atlas use Go?",
+      "expected_status": "NOT_FOUND",
+      "expected_answer_contains": ["No stored evidence"],
+      "expected_answer_excludes": [],
+      "expected_evidence_values": [],
+      "require_sources": false
+    },
+    {
+      "id": "unsup_future_date",
+      "category": "unsupported_rejection",
+      "question": "What framework does Atlas use?",
+      "as_of": "2030-01-01T00:00:00Z",
+      "expected_status": "UNCERTAIN",
+      "expected_answer_contains": ["future", "2030-01-01"],
+      "expected_answer_excludes": [],
+      "expected_evidence_values": [],
+      "require_sources": false
+    },
+    {
+      "id": "unsup_ambiguous_prompt",
+      "category": "unsupported_rejection",
+      "question": "Tell me?",
+      "expected_status": "NOT_FOUND",
+      "expected_answer_contains": ["ambiguous"],
+      "expected_answer_excludes": ["FastAPI"],
+      "expected_evidence_values": [],
+      "require_sources": false
+    }
+  ]
+}

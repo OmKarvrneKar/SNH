@@ -1,0 +1,213 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    font-family: Inter, ui-sans-serif, system-ui, -apple-system, sans-serif;
+  }
+
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: #27272a;
+    border-radius: 9999px;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: #3f3f46;
+  }
+}
+
+.react-flow__controls button {
+  background-color: #18181b !important;
+  color: #e4e4e7 !important;
+  border-color: #27272a !important;
+}
+
+.react-flow__controls button:hover {
+  background-color: #27272a !important;
+}
+
+/* Light theme surface, border, and accessible typography overrides */
+html:not(.dark) body {
+  background-color: #f1f5f9;
+  color: #0f172a;
+}
+
+html:not(.dark) ::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+}
+
+html:not(.dark) ::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+}
+
+html:not(.dark) .react-flow__controls button {
+  background-color: #ffffff !important;
+  color: #0f172a !important;
+  border-color: #cbd5e1 !important;
+}
+
+html:not(.dark) .react-flow__controls button:hover {
+  background-color: #f1f5f9 !important;
+}
+
+/* Cards and containers */
+html:not(.dark) .bg-zinc-900,
+html:not(.dark) .bg-zinc-900\/40,
+html:not(.dark) .bg-zinc-900\/50,
+html:not(.dark) .bg-zinc-900\/60,
+html:not(.dark) .bg-zinc-900\/70 {
+  background-color: #ffffff !important;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+html:not(.dark) .bg-zinc-950\/50,
+html:not(.dark) .bg-zinc-950\/60,
+html:not(.dark) .bg-zinc-950\/70,
+html:not(.dark) .bg-zinc-950\/95 {
+  background-color: #f8fafc !important;
+}
+
+html:not(.dark) [role="dialog"].bg-zinc-950,
+html:not(.dark) input.bg-zinc-950,
+html:not(.dark) select.bg-zinc-950,
+html:not(.dark) textarea.bg-zinc-950,
+html:not(.dark) button.bg-zinc-950,
+html:not(.dark) span.bg-zinc-950,
+html:not(.dark) div.bg-zinc-950 {
+  background-color: #ffffff !important;
+}
+
+html:not(.dark) .bg-zinc-800,
+html:not(.dark) .bg-zinc-800\/90,
+html:not(.dark) .bg-zinc-700\/40 {
+  background-color: #e2e8f0 !important;
+}
+
+html:not(.dark) .hover\:bg-zinc-900:hover,
+html:not(.dark) .hover\:bg-zinc-900\/80:hover,
+html:not(.dark) .hover\:bg-zinc-950:hover {
+  background-color: #f8fafc !important;
+}
+
+html:not(.dark) .hover\:bg-zinc-800:hover,
+html:not(.dark) .hover\:bg-zinc-700:hover {
+  background-color: #cbd5e1 !important;
+}
+
+html:not(.dark) .bg-red-950\/60 {
+  background-color: #fef2f2 !important;
+}
+
+html:not(.dark) .bg-emerald-400 {
+  background-color: #10b981 !important;
+}
+
+html:not(.dark) .bg-amber-400 {
+  background-color: #d97706 !important;
+}
+
+html:not(.dark) .bg-rose-400 {
+  background-color: #e11d48 !important;
+}
+
+/* Borders and dividers */
+html:not(.dark) .border-zinc-800,
+html:not(.dark) .border-zinc-800\/70,
+html:not(.dark) .border-zinc-800\/80,
+html:not(.dark) .border-zinc-800\/90 {
+  border-color: #e2e8f0 !important;
+}
+
+html:not(.dark) .border-zinc-700,
+html:not(.dark) .border-zinc-700\/70,
+html:not(.dark) .border-zinc-600\/40 {
+  border-color: #cbd5e1 !important;
+}
+
+html:not(.dark) .divide-zinc-800\/80 > :not([hidden]) ~ :not([hidden]) {
+  border-color: #e2e8f0 !important;
+}
+
+/* Typography hierarchy */
+html:not(.dark) .text-zinc-100,
+html:not(.dark) .text-zinc-200 {
+  color: #0f172a !important;
+}
+
+html:not(.dark) .text-zinc-300 {
+  color: #334155 !important;
+}
+
+html:not(.dark) .text-zinc-400 {
+  color: #475569 !important;
+}
+
+html:not(.dark) .text-zinc-500 {
+  color: #64748b !important;
+}
+
+html:not(.dark) .text-zinc-600 {
+  color: #94a3b8 !important;
+}
+
+html:not(.dark) .hover\:text-zinc-100:hover,
+html:not(.dark) .hover\:text-zinc-200:hover {
+  color: #0f172a !important;
+}
+
+html:not(.dark) .placeholder\:text-zinc-500::placeholder {
+  color: #94a3b8 !important;
+}
+
+/* High-contrast semantic accents on light cards */
+html:not(.dark) .text-indigo-200,
+html:not(.dark) .text-indigo-300,
+html:not(.dark) .text-indigo-400,
+html:not(.dark) .hover\:text-indigo-300:hover {
+  color: #4338ca !important;
+}
+
+html:not(.dark) .text-emerald-300,
+html:not(.dark) .text-emerald-400 {
+  color: #047857 !important;
+}
+
+html:not(.dark) .text-amber-200,
+html:not(.dark) .text-amber-300 {
+  color: #b45309 !important;
+}
+
+html:not(.dark) .text-sky-300,
+html:not(.dark) .text-sky-400 {
+  color: #0369a1 !important;
+}
+
+html:not(.dark) .text-teal-300,
+html:not(.dark) .text-teal-400 {
+  color: #0f766e !important;
+}
+
+html:not(.dark) .text-cyan-300 {
+  color: #0e7490 !important;
+}
+
+html:not(.dark) .text-orange-300 {
+  color: #c2410c !important;
+}
+
+html:not(.dark) .text-rose-200,
+html:not(.dark) .text-rose-300,
+html:not(.dark) .text-rose-400,
+html:not(.dark) .text-red-300 {
+  color: #be123c !important;
+}

@@ -195,6 +195,29 @@ def test_gemini_malformed_output_api_failure_and_date_guard():
     assert out.claims[0].evidence_text == "I think Atlas uses Flask."
     assert out.claims[0].certainty_level == CertaintyLevel.UNCERTAIN
 
+    # Missing required fields (attribute, value) must fail Pydantic schema validation cleanly
+    class MissingFieldsModels:
+        def generate_content(self, **_kwargs):
+            return SimpleNamespace(text='{"claims":[{"subject":"Atlas"}]}')
+
+    missing_gemini = GeminiExtractor(api_key="fake", client=SimpleNamespace(models=MissingFieldsModels()))
+    with pytest.raises(ExtractionError):
+        missing_gemini.extract_claims("Project Atlas uses Flask.")
+
+
+def test_date_range_extraction_from_to():
+    """Explicit 'from <start> to <end>' extracts both valid_from and valid_to."""
+    extractor = FactExtractor(primary_provider=FallbackExtractor())
+    res = extractor.extract_and_normalize(
+        "Project Atlas used Bottle from 2024 to 2025.",
+        reference_date=REF_DATE,
+    )
+    assert len(res.claims) == 1
+    claim = res.claims[0]
+    assert claim.canonical_value == "bottle"
+    assert claim.valid_from == datetime(2024, 1, 1, tzinfo=timezone.utc)
+    assert claim.valid_to == datetime(2025, 1, 1, tzinfo=timezone.utc)
+
 
 def test_normalizer_canonicalization_helpers():
     """Verify entity, context, and value canonicalization consistency."""

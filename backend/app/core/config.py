@@ -46,7 +46,18 @@ class Settings(BaseSettings):
     reject_source_reliability_threshold: float = Field(default=0.45, ge=0.0, le=1.0)
     semantic_candidate_threshold: float = Field(default=0.78, ge=0.0, le=1.0)
 
-    cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
+    # Hybrid retrieval ranking weights (documented and configurable)
+    rank_weight_semantic: float = 0.22
+    rank_weight_entity: float = 0.20
+    rank_weight_attribute: float = 0.14
+    rank_weight_context: float = 0.14
+    rank_weight_temporal: float = 0.12
+    rank_weight_confidence: float = 0.06
+    rank_weight_verification: float = 0.05
+    rank_weight_reliability: float = 0.04
+    rank_weight_corroboration: float = 0.03
+
+    cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000"
 
     model_config = SettingsConfigDict(
         env_file=".env",
@@ -56,8 +67,20 @@ class Settings(BaseSettings):
 
     @property
     def cors_origin_list(self) -> List[str]:
-        """Parse comma-separated CORS origins into a clean list."""
-        return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+        """Parse comma-separated or JSON-array CORS origins into normalized URLs."""
+        raw = self.cors_origins.strip()
+        if not raw:
+            return []
+        if raw.startswith("["):
+            import json
+
+            try:
+                parsed = json.loads(raw)
+                if isinstance(parsed, list):
+                    return [str(item).strip().rstrip("/") for item in parsed if str(item).strip()]
+            except ValueError:
+                pass
+        return [origin.strip().rstrip("/") for origin in raw.split(",") if origin.strip()]
 
     @property
     def resolved_llm_provider(self) -> str:

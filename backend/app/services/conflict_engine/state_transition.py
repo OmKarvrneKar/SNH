@@ -22,6 +22,10 @@ from app.models.memory import (
 )
 from app.schemas.memory import NormalizedClaim
 from app.services.conflict_engine.classifier import ClassificationDecision
+from app.services.conflict_engine.dependency_tracker import (
+    link_automatic_dependencies,
+    propagate_supersession_dependencies,
+)
 from app.services.provenance.confidence import boost_corroborated_confidence
 from app.services.provenance.tracker import add_provenance_if_absent
 
@@ -164,6 +168,7 @@ def apply_classification_decision(
             confidence=effective_confidence,
             recorded_at=recorded_at,
         )
+        link_automatic_dependencies(db, resulting_memory)
 
     elif resolution == ResolutionCategory.COEXIST:
         resulting_memory = _create_memory_row(
@@ -189,6 +194,7 @@ def apply_classification_decision(
                 )
             )
         db.flush()
+        link_automatic_dependencies(db, resulting_memory)
 
     elif resolution == ResolutionCategory.SUPERSEDE:
         assert decision.target_memory_id is not None
@@ -229,6 +235,14 @@ def apply_classification_decision(
             )
         )
         db.flush()
+        propagate_supersession_dependencies(
+            db=db,
+            superseded_memory=target,
+            replacement_memory=resulting_memory,
+            source=source,
+            recorded_at=recorded_at,
+        )
+        link_automatic_dependencies(db, resulting_memory)
 
     elif resolution in {ResolutionCategory.REVIEW, ResolutionCategory.CONTRADICT}:
         default_status = (

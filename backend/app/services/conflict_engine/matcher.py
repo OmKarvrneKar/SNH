@@ -80,7 +80,7 @@ def find_candidate_memories(
             if mem.embedding_json:
                 similarity_by_id[mem.id] = cosine_similarity(claim_embedding, mem.embedding_json)
 
-    # 2. Supporting semantic scan across other active memories of the same entity
+    # 2. Supporting semantic scan across same-entity memories when attribute phrasing differs
     semantic_extra: List[Memory] = []
     if claim_embedding and not deterministic_rows:
         other_rows = (
@@ -96,7 +96,7 @@ def find_candidate_memories(
                 continue
             sim = cosine_similarity(claim_embedding, mem.embedding_json)
             similarity_by_id[mem.id] = sim
-            if sim >= semantic_threshold and mem.attribute == claim.canonical_attribute:
+            if sim >= semantic_threshold:
                 semantic_extra.append(mem)
                 seen_ids.add(mem.id)
 

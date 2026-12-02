@@ -9,8 +9,9 @@ from app.utils.normalizer import detect_hedging
 
 FRAMEWORK_KEYWORDS = {
     "flask", "fastapi", "fast api", "django", "node.js", "nodejs", "node",
-    "express", "bottle", "spring", "spring boot", "rails", "laravel", "gin",
-    "tornado", "sanic", "starlette", "next.js", "nextjs", "react", "vue",
+    "express", "bottle", "spring", "spring boot", "rails", "ruby on rails",
+    "laravel", "gin", "tornado", "sanic", "starlette", "litestar", "fastify",
+    "nestjs", "next.js", "nextjs", "react", "vue",
 }
 
 DATABASE_KEYWORDS = {
@@ -32,6 +33,14 @@ DATE_PREFIX_RE = re.compile(
     r"\d{1,2}(?:st|nd|rd|th)?\s+[a-z]+(?:,?\s+\d{4})?|"
     r"[a-z]+\s+\d{4}|\d{4}))"
     r"(?:\s*,|\s+)(?P<rest>.+)$",
+    re.IGNORECASE,
+)
+
+DATE_RANGE_SUFFIX_RE = re.compile(
+    r"^(?P<head>.+?)\s+from\s+"
+    r"(?P<start>(?:\d{4}-\d{2}-\d{2}|[a-z]+\s+\d{1,2}(?:st|nd|rd|th)?(?:,?\s+\d{4})?|[a-z]+\s+\d{4}|\d{4}))"
+    r"\s+(?:to|until)\s+"
+    r"(?P<end>(?:\d{4}-\d{2}-\d{2}|[a-z]+\s+\d{1,2}(?:st|nd|rd|th)?(?:,?\s+\d{4})?|[a-z]+\s+\d{4}|\d{4}))\.?$",
     re.IGNORECASE,
 )
 
@@ -154,6 +163,7 @@ class FallbackExtractor:
 
         working = evidence.rstrip(".!?").strip()
         valid_from_raw: Optional[str] = None
+        valid_to_raw: Optional[str] = None
         precision = TemporalPrecision.UNKNOWN
 
         # Peel leading temporal phrase: "On November 28, 2026, ..."
@@ -162,6 +172,15 @@ class FallbackExtractor:
             valid_from_raw = prefix_match.group("date").strip()
             working = prefix_match.group("rest").strip()
             precision = TemporalPrecision.EXACT_DATE
+
+        # Peel trailing date range: "... from 2024 to 2025"
+        if not valid_from_raw:
+            range_match = DATE_RANGE_SUFFIX_RE.match(working)
+            if range_match:
+                valid_from_raw = range_match.group("start").strip()
+                valid_to_raw = range_match.group("end").strip()
+                working = range_match.group("head").strip()
+                precision = TemporalPrecision.EXACT_DATE
 
         # Peel trailing temporal phrase: "... on November 28, 2026"
         if not valid_from_raw:
@@ -187,6 +206,30 @@ class FallbackExtractor:
             ctx["service"] = svc_match.group("svc").strip()
             working = FOR_SERVICE_RE.sub("", working).strip()
 
+        def make_claim(
+            subj: str,
+            attr: str,
+            val: str,
+            previous_value: Optional[str] = None,
+            is_transition: bool = False,
+        ) -> ExtractedClaim:
+            return ExtractedClaim(
+                subject=subj,
+                entity_type=_infer_entity_type(subj),
+                attribute=attr,
+                value=val,
+                previous_value=previous_value,
+                context=ctx,
+                valid_from_raw=valid_from_raw,
+                valid_to_raw=valid_to_raw,
+                temporal_precision=precision,
+                is_transition=is_transition,
+                certainty_level=certainty,
+                hedging_phrases=hedges,
+                evidence_text=evidence,
+                extraction_confidence=base_conf,
+            )
+
         # Pattern 1: Explicit transition ("X migrated/switched/upgraded from A to B" or "X migrated to B")
         mig_from_to = re.match(
             r"^(?P<subj>.+?)\s+(?:has\s+|was\s+|will\s+)?(?:migrated|switched|upgraded|moved|transitioned|replaced\s+.+?\s+with)\s+"
@@ -198,22 +241,13 @@ class FallbackExtractor:
             subj = self._resolve_subject(mig_from_to.group("subj"), last_subject)
             old_val = mig_from_to.group("old")
             new_val = mig_from_to.group("new").strip()
-            attr = _infer_attribute_for_value(new_val)
             return [
-                ExtractedClaim(
-                    subject=subj,
-                    entity_type=_infer_entity_type(subj),
-                    attribute=attr,
-                    value=new_val,
+                make_claim(
+                    subj=subj,
+                    attr=_infer_attribute_for_value(new_val),
+                    val=new_val,
                     previous_value=old_val.strip() if old_val else None,
-                    context=ctx,
-                    valid_from_raw=valid_from_raw,
-                    temporal_precision=precision,
                     is_transition=True,
-                    certainty_level=certainty,
-                    hedging_phrases=hedges,
-                    evidence_text=evidence,
-                    extraction_confidence=base_conf,
                 )
             ], subj
 
@@ -225,24 +259,9 @@ class FallbackExtractor:
         )
         if dep_match:
             subj = self._resolve_subject(dep_match.group("subj"), last_subject)
-            val = dep_match.group("val").strip()
-            return [
-                ExtractedClaim(
-                    subject=subj,
-                    entity_type=_infer_entity_type(subj),
-                    attribute="deployment",
-                    value=val,
-                    context=ctx,
-                    valid_from_raw=valid_from_raw,
-                    temporal_precision=precision,
-                    certainty_level=certainty,
-                    hedging_phrases=hedges,
-                    evidence_text=evidence,
-                    extraction_confidence=base_conf,
-                )
-            ], subj
+            return [make_claim(subj=subj, attr="deployment", val=dep_match.group("val").strip())], subj
 
-        # Pattern 3: Explicit "<Subject>'s <attr> is <val>" or "<Subject> <attr>: <val>"
+        # Pattern 3: Explicit "<Subject>'s <attr> is <val>"
         attr_is_match = re.match(
             r"^(?P<subj>.+?)(?:'s|’s)\s+(?P<attr>[a-zA-Z0-9_\s]+?)\s+(?:is|was)\s+(?P<val>.+)$",
             working,
@@ -250,25 +269,15 @@ class FallbackExtractor:
         )
         if attr_is_match:
             subj = self._resolve_subject(attr_is_match.group("subj"), last_subject)
-            attr = attr_is_match.group("attr").strip()
-            val = attr_is_match.group("val").strip()
             return [
-                ExtractedClaim(
-                    subject=subj,
-                    entity_type=_infer_entity_type(subj),
-                    attribute=attr,
-                    value=val,
-                    context=ctx,
-                    valid_from_raw=valid_from_raw,
-                    temporal_precision=precision,
-                    certainty_level=certainty,
-                    hedging_phrases=hedges,
-                    evidence_text=evidence,
-                    extraction_confidence=base_conf,
+                make_claim(
+                    subj=subj,
+                    attr=attr_is_match.group("attr").strip(),
+                    val=attr_is_match.group("val").strip(),
                 )
             ], subj
 
-        # Pattern 4: "<Subject> [now/still/currently] uses/used/relies on <vals>"
+        # Pattern 4: "<Subject> [now/still/currently] uses/used/runs <vals>"
         uses_match = re.match(
             r"^(?P<subj>.+?)\s+(?:(?:still|now|currently|also)\s+)*(?:uses?|used|is\s+using|runs)\s+(?P<vals>.+)$",
             working,
@@ -278,29 +287,14 @@ class FallbackExtractor:
             subj = self._resolve_subject(uses_match.group("subj"), last_subject)
             raw_vals = uses_match.group("vals").strip()
             items = _split_compound_values(raw_vals)
-            # Reject vague/ambiguous non-specific values
             vague_tokens = {"something", "stuff", "things", "it", "another tool", "something else"}
             if not items or all(item.lower() in vague_tokens for item in items):
                 return [], subj
 
-            results: List[ExtractedClaim] = []
-            for item in items:
-                results.append(
-                    ExtractedClaim(
-                        subject=subj,
-                        entity_type=_infer_entity_type(subj),
-                        attribute=_infer_attribute_for_value(item),
-                        value=item,
-                        context=ctx,
-                        valid_from_raw=valid_from_raw,
-                        temporal_precision=precision,
-                        certainty_level=certainty,
-                        hedging_phrases=hedges,
-                        evidence_text=evidence,
-                        extraction_confidence=base_conf,
-                    )
-                )
-            return results, subj
+            return [
+                make_claim(subj=subj, attr=_infer_attribute_for_value(item), val=item)
+                for item in items
+            ], subj
 
         return [], None
 

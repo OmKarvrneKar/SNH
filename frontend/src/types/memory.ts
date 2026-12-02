@@ -1,0 +1,441 @@
+export type MemoryStatus =
+  | "CURRENT"
+  | "HISTORICAL"
+  | "PENDING_REVIEW"
+  | "DISPUTED"
+  | "NEEDS_REVIEW"
+  | "REJECTED";
+
+export type VerificationStatus = "CONFIRMED" | "PROVISIONAL" | "UNVERIFIED" | "REFUTED";
+
+export type CertaintyLevel = "DEFINITE" | "PROBABLE" | "UNCERTAIN";
+
+export type TemporalPrecision = "EXACT_DATE" | "APPROXIMATE" | "FUTURE" | "UNKNOWN";
+
+export type ResolutionCategory =
+  | "INSERT"
+  | "DUPLICATE_MERGE"
+  | "SUPERSEDE"
+  | "COEXIST"
+  | "CONTRADICT"
+  | "REJECT"
+  | "REVIEW";
+
+export type ResolutionState = "AUTO_RESOLVED" | "OPEN" | "HUMAN_APPROVED" | "HUMAN_REJECTED";
+
+export type SourceType =
+  | "official_doc"
+  | "architecture_decision"
+  | "commit"
+  | "ticket"
+  | "user_statement"
+  | "chat"
+  | "manual"
+  | "unverified_rumor";
+
+export type AnswerStatus =
+  | "SUPPORTED"
+  | "UNCERTAIN"
+  | "CONFLICTING"
+  | "AMBIGUOUS_CONTEXT"
+  | "NOT_FOUND";
+
+export type ManualResolutionAction = "ACCEPT_INCOMING" | "REJECT_INCOMING" | "MARK_COEXIST";
+
+export interface HealthResponse {
+  status: string;
+  app_name: string;
+  environment: string;
+  database: string;
+  llm_provider: string;
+  embedding_model: string;
+  tables: string[];
+}
+
+export interface ProvenanceOut {
+  id: string;
+  source_id: string;
+  source_type: SourceType;
+  source_name: string;
+  source_reference?: string | null;
+  reliability_score: number;
+  evidence_text: string;
+  extraction_method: string;
+  extraction_confidence: number;
+  reported_at: string;
+  recorded_at: string;
+}
+
+export interface MemoryOut {
+  id: string;
+  entity: string;
+  entity_display_name: string;
+  attribute: string;
+  value: string;
+  normalized_value: string;
+  summary_text: string;
+  context_key: string;
+  context_json: Record<string, string>;
+  valid_from?: string | null;
+  valid_to?: string | null;
+  temporal_precision: TemporalPrecision;
+  recorded_at: string;
+  status: MemoryStatus;
+  verification_status: VerificationStatus;
+  confidence: number;
+  certainty_level: CertaintyLevel;
+  evidence_text: string;
+  extraction_method: string;
+  provenances: ProvenanceOut[];
+}
+
+export interface RelationshipOut {
+  id: string;
+  source_memory_id: string;
+  target_memory_id: string;
+  relation_type: "SUPERSEDES" | "COEXISTS_WITH" | "CONFLICTS_WITH" | "SUPPORTS" | "DEPENDS_ON";
+  metadata_json: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface ConflictRecordOut {
+  id: string;
+  incoming_source_id: string;
+  incoming_claim_json: Record<string, unknown>;
+  existing_memory_id?: string | null;
+  incoming_memory_id?: string | null;
+  detected_relationship: string;
+  resolution: ResolutionCategory;
+  resolution_state: ResolutionState;
+  reasoning_summary: string;
+  rule_trace: string[];
+  confidence: number;
+  created_at: string;
+  resolved_at?: string | null;
+  resolved_by?: string | null;
+}
+
+export interface MemoryDetailOut {
+  memory: MemoryOut;
+  relationships: RelationshipOut[];
+  related_memories: Record<string, MemoryOut>;
+  conflicts: ConflictRecordOut[];
+  history_chain: MemoryOut[];
+}
+
+export interface NormalizedClaim {
+  raw_subject: string;
+  raw_attribute: string;
+  raw_value: string;
+  raw_previous_value?: string | null;
+  canonical_entity: string;
+  display_entity: string;
+  entity_type: string;
+  canonical_attribute: string;
+  canonical_value: string;
+  previous_canonical_value?: string | null;
+  context_key: string;
+  context_json: Record<string, string>;
+  valid_from_raw?: string | null;
+  valid_to_raw?: string | null;
+  valid_from?: string | null;
+  valid_to?: string | null;
+  temporal_precision: TemporalPrecision;
+  is_transition: boolean;
+  certainty_level: CertaintyLevel;
+  hedging_phrases: string[];
+  evidence_text: string;
+  extraction_confidence: number;
+  extraction_method: string;
+  summary_text: string;
+}
+
+export interface IngestDecisionOut {
+  claim: NormalizedClaim;
+  resolution: ResolutionCategory;
+  resolution_state: ResolutionState;
+  detected_relationship: string;
+  existing_memory_id?: string | null;
+  resulting_memory_id?: string | null;
+  conflict_record_id?: string | null;
+  effective_confidence: number;
+  reasoning_summary: string;
+  rule_trace: string[];
+}
+
+export interface IngestRequest {
+  text: string;
+  source_type?: SourceType;
+  source_name?: string;
+  source_reference?: string | null;
+  source_reliability?: number | null;
+  reported_at?: string | null;
+  reference_date?: string | null;
+  context_hint?: Record<string, string> | null;
+  idempotency_key?: string | null;
+}
+
+export interface IngestResponse {
+  source_id: string;
+  idempotent_replay: boolean;
+  decisions: IngestDecisionOut[];
+  ambiguous: boolean;
+  notes: string[];
+}
+
+export interface SourceRefOut {
+  source_id: string;
+  source_type: SourceType;
+  source_name: string;
+  source_reference?: string | null;
+  reliability_score: number;
+  reported_at: string;
+}
+
+export interface ConflictDetailOut {
+  conflict: ConflictRecordOut;
+  incoming_source?: SourceRefOut | null;
+  existing_memory?: MemoryOut | null;
+  incoming_memory?: MemoryOut | null;
+  relationships: RelationshipOut[];
+  history: ConflictRecordOut[];
+}
+
+export interface ConflictResolveRequest {
+  action: ManualResolutionAction;
+  explanation: string;
+  resolved_by?: string;
+  supporting_evidence?: string | null;
+  coexist_context?: Record<string, string> | null;
+}
+
+export interface ConflictResolveResponse {
+  conflict: ConflictRecordOut;
+  existing_memory?: MemoryOut | null;
+  incoming_memory?: MemoryOut | null;
+  relationships_created: RelationshipOut[];
+}
+
+export interface ScoreBreakdownOut {
+  semantic_relevance: number;
+  entity_match: number;
+  attribute_match: number;
+  context_match: number;
+  temporal_validity: number;
+  confidence: number;
+  verification_status: number;
+  source_reliability: number;
+  corroboration: number;
+  total_score: number;
+}
+
+export interface EvidenceItemOut {
+  memory_id: string;
+  entity: string;
+  entity_display_name: string;
+  attribute: string;
+  value: string;
+  context_key: string;
+  context_json: Record<string, string>;
+  status: MemoryStatus;
+  verification_status: VerificationStatus;
+  valid_from?: string | null;
+  valid_to?: string | null;
+  temporal_precision: TemporalPrecision;
+  confidence: number;
+  evidence_text: string;
+  retrieval_score: number;
+  score_breakdown: ScoreBreakdownOut;
+  sources: SourceRefOut[];
+}
+
+export interface ConflictSummaryOut {
+  conflict_id: string;
+  resolution: ResolutionCategory;
+  resolution_state: ResolutionState;
+  detected_relationship: string;
+  existing_memory_id?: string | null;
+  existing_value?: string | null;
+  incoming_memory_id?: string | null;
+  incoming_value?: string | null;
+  reasoning_summary: string;
+}
+
+export interface QueryInterpretation {
+  raw_question: string;
+  entity?: string | null;
+  raw_entity?: string | null;
+  attribute?: string | null;
+  target_value?: string | null;
+  context_key?: string | null;
+  context_json: Record<string, string>;
+  intent: string;
+  temporal_mode: string;
+  as_of?: string | null;
+  temporal_phrase?: string | null;
+  asks_for_evidence: boolean;
+  asks_for_explanation: boolean;
+  asks_about_uncertainty: boolean;
+  is_ambiguous: boolean;
+}
+
+export interface QueryRequest {
+  question: string;
+  context?: Record<string, string> | string | null;
+  as_of?: string | null;
+  reference_date?: string | null;
+}
+
+export interface QueryResponse {
+  answer: string;
+  status: AnswerStatus;
+  intent: string;
+  confidence: number;
+  as_of?: string | null;
+  evidence: EvidenceItemOut[];
+  conflicts: ConflictSummaryOut[];
+  sources: SourceRefOut[];
+  reasoning_summary: string;
+  limitations: string[];
+  interpretation: QueryInterpretation;
+}
+
+export interface EntityOptionOut {
+  canonical_name: string;
+  display_name: string;
+}
+
+export interface RecentActivityOut {
+  conflict_id: string;
+  entity?: string | null;
+  attribute?: string | null;
+  existing_value?: string | null;
+  incoming_value?: string | null;
+  resolution: ResolutionCategory;
+  resolution_state: ResolutionState;
+  reasoning_summary: string;
+  confidence: number;
+  created_at: string;
+}
+
+export interface DashboardSummaryOut {
+  total_memories: number;
+  active_memories: number;
+  historical_memories: number;
+  open_conflicts: number;
+  pending_review: number;
+  disputed_memories: number;
+  rejected_memories: number;
+  sources_count: number;
+  entities_count: number;
+  entities: EntityOptionOut[];
+  contexts: string[];
+  recent_activity: RecentActivityOut[];
+}
+
+export interface GraphNodeOut {
+  id: string;
+  node_type: "entity" | "memory" | "source";
+  label: string;
+  subtitle?: string | null;
+  status?: string | null;
+  verification_status?: string | null;
+  context_key?: string | null;
+  confidence?: number | null;
+  metadata: Record<string, unknown>;
+}
+
+export interface GraphEdgeOut {
+  id: string;
+  source: string;
+  target: string;
+  relation_type: string;
+  metadata: Record<string, unknown>;
+}
+
+export interface GraphResponseOut {
+  entities: EntityOptionOut[];
+  selected_entity?: string | null;
+  nodes: GraphNodeOut[];
+  edges: GraphEdgeOut[];
+}
+
+export interface TimelineEntryOut {
+  memory_id: string;
+  entity: string;
+  entity_display_name: string;
+  attribute: string;
+  value: string;
+  context_key: string;
+  status: MemoryStatus;
+  verification_status: VerificationStatus;
+  confidence: number;
+  valid_from?: string | null;
+  valid_to?: string | null;
+  temporal_precision: TemporalPrecision;
+  recorded_at: string;
+  sort_timestamp: string;
+  is_date_known: boolean;
+  evidence_text: string;
+  sources_count: number;
+  supersedes_memory_id?: string | null;
+  superseded_by_memory_id?: string | null;
+  conflict_ids: string[];
+}
+
+export interface TimelineResponseOut {
+  entities: EntityOptionOut[];
+  entries: TimelineEntryOut[];
+}
+
+export interface DemoLoadResponse {
+  status: string;
+  events_ingested: number;
+  summary: DashboardSummaryOut;
+  ingest_results: IngestResponse[];
+}
+
+export interface EvaluationCaseResult {
+  id: string;
+  category: string;
+  question: string;
+  passed: boolean;
+  expected_status: string;
+  actual_status: string;
+  expected_evidence: string[];
+  retrieved_evidence: string[];
+  precision: number;
+  recall: number;
+  provenance_ok: boolean;
+  latency_ms: number;
+  actual_answer: string;
+}
+
+export interface EvaluationReport {
+  id?: string;
+  created_at?: string;
+  dataset_version: string;
+  embedding_backend?: string;
+  provider_name?: string;
+  dataset_size: number;
+  passed_count: number;
+  failed_count: number;
+  metrics: {
+    overall_pass_rate: number;
+    retrieval_precision: number;
+    retrieval_recall: number;
+    current_state_accuracy: number;
+    historical_accuracy: number;
+    context_separation_accuracy: number;
+    conflict_disclosure_accuracy: number;
+    provenance_accuracy: number;
+    unsupported_rejection_rate: number;
+    avg_latency_ms: number;
+    p95_latency_ms: number;
+  };
+  category_breakdown: Record<string, { passed: number; total: number }>;
+  failures: EvaluationCaseResult[];
+  results: EvaluationCaseResult[];
+  limitations: string[];
+}
+

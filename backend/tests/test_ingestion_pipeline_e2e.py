@@ -346,3 +346,59 @@ def test_ingest_memories_and_conflicts_http_endpoints(tmp_path):
 
     engine.dispose()
 
+
+def test_contradict_and_non_overlapping_historical_e2e(tmp_path):
+    """Confident contradiction preserves existing memory and creates DISPUTED + OPEN conflict; historical range inserts cleanly."""
+    db_file = tmp_path / "contradict_hist.db"
+    engine = build_engine(f"sqlite:///{db_file}")
+    init_db(engine)
+    Session = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+    service = _make_service(backend="hash")
+
+    with Session() as db:
+        service.ingest(
+            db,
+            IngestRequest(
+                text="On November 28, 2026, Project Atlas migrated from Flask to FastAPI.",
+                source_type=SourceType.COMMIT,
+                source_name="commit_01",
+                reference_date=FIXED_REF_DATE,
+            ),
+        )
+
+        # Simultaneous confident contradiction without transition -> CONTRADICT (not overwrite!)
+        contra = service.ingest(
+            db,
+            IngestRequest(
+                text="Project Atlas uses Ruby on Rails.",
+                source_type=SourceType.USER_STATEMENT,
+                source_name="conflicting_doc",
+                reference_date=FIXED_REF_DATE,
+            ),
+        )
+        assert contra.decisions[0].resolution == ResolutionCategory.CONTRADICT
+        assert contra.decisions[0].resolution_state == ResolutionState.OPEN
+        fastapi = db.query(Memory).filter(Memory.normalized_value == "fastapi").one()
+        rails = db.query(Memory).filter(Memory.normalized_value == "ruby on rails").one()
+        assert fastapi.status == MemoryStatus.CURRENT
+        assert rails.status == MemoryStatus.DISPUTED
+
+        # Non-overlapping bounded historical interval [2024, 2025) -> INSERT as HISTORICAL
+        hist = service.ingest(
+            db,
+            IngestRequest(
+                text="Project Atlas used Bottle from 2024 to 2025.",
+                source_type=SourceType.OFFICIAL_DOC,
+                source_name="legacy_notes",
+                reference_date=FIXED_REF_DATE,
+            ),
+        )
+        assert hist.decisions[0].resolution == ResolutionCategory.INSERT
+        bottle = db.query(Memory).filter(Memory.normalized_value == "bottle").one()
+        assert bottle.status == MemoryStatus.HISTORICAL
+        db.refresh(fastapi)
+        assert fastapi.status == MemoryStatus.CURRENT
+
+    engine.dispose()
+
+

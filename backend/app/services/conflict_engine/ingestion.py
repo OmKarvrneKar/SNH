@@ -149,6 +149,7 @@ class IngestionService:
                     effective_confidence=effective_conf,
                     source_reliability=resolved_rel,
                     evidence_text=claim.evidence_text,
+                    reference_now=reported_at,
                 )
 
                 same_ctx_snaps = [

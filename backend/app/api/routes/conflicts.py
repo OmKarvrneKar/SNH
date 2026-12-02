@@ -1,16 +1,39 @@
-"""API routes for inspecting conflict detection and resolution audit records."""
+"""API routes for inspecting conflict audit records, detailed conflict context, and manual resolution."""
 
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
+from app.api.serializers import (
+    serialize_conflict,
+    serialize_memory,
+    serialize_relationship,
+    serialize_source,
+)
 from app.core.enums import ResolutionCategory, ResolutionState
 from app.database.session import get_db
 from app.models.memory import ConflictRecord
-from app.schemas.conflict import ConflictRecordOut
+from app.schemas.conflict import (
+    ConflictDetailOut,
+    ConflictRecordOut,
+    ConflictResolveRequest,
+    ConflictResolveResponse,
+)
+from app.services.conflict_engine.manual_resolution import (
+    ConflictAlreadyResolvedError,
+    ConflictNotFoundError,
+    InvalidResolutionError,
+    ManualConflictResolver,
+    get_conflict_with_context,
+)
 
 router = APIRouter(prefix="/conflicts", tags=["conflicts"])
+
+
+def get_manual_resolver() -> ManualConflictResolver:
+    """FastAPI dependency returning ManualConflictResolver."""
+    return ManualConflictResolver()
 
 
 @router.get("", response_model=List[ConflictRecordOut])
@@ -26,24 +49,54 @@ def list_conflicts(
     if resolution_state:
         query = query.filter(ConflictRecord.resolution_state == resolution_state)
 
-    rows = query.all()
-    return [
-        ConflictRecordOut(
-            id=r.id,
-            incoming_source_id=r.incoming_source_id,
-            incoming_claim_json=r.incoming_claim_json,
-            existing_memory_id=r.existing_memory_id,
-            incoming_memory_id=r.incoming_memory_id,
-            detected_relationship=r.detected_relationship,
-            resolution=r.resolution,
-            resolution_state=r.resolution_state,
-            reasoning_summary=r.reasoning_summary,
-            rule_trace=list(r.rule_trace_json or []),
-            confidence=r.confidence,
-            created_at=r.created_at,
-            resolved_at=r.resolved_at,
-            resolved_by=r.resolved_by,
-        )
-        for r in rows
-    ]
+    return [serialize_conflict(r) for r in query.all()]
 
+
+@router.get("/{conflict_id}", response_model=ConflictDetailOut)
+def get_conflict_detail(
+    conflict_id: str,
+    db: Session = Depends(get_db),
+) -> ConflictDetailOut:
+    """Return full conflict context including linked memories, source, relationships, and history."""
+    try:
+        conflict, existing_mem, incoming_mem, relationships, history = get_conflict_with_context(db, conflict_id)
+    except ConflictNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    return ConflictDetailOut(
+        conflict=serialize_conflict(conflict),
+        incoming_source=serialize_source(conflict.incoming_source) if conflict.incoming_source else None,
+        existing_memory=serialize_memory(existing_mem) if existing_mem else None,
+        incoming_memory=serialize_memory(incoming_mem) if incoming_mem else None,
+        relationships=[serialize_relationship(r) for r in relationships],
+        history=[serialize_conflict(h) for h in history],
+    )
+
+
+@router.post("/{conflict_id}/resolve", response_model=ConflictResolveResponse)
+def resolve_conflict(
+    conflict_id: str,
+    payload: ConflictResolveRequest,
+    db: Session = Depends(get_db),
+    resolver: ManualConflictResolver = Depends(get_manual_resolver),
+) -> ConflictResolveResponse:
+    """Apply a validated, transactional manual resolution to an OPEN conflict."""
+    try:
+        conflict, existing_mem, incoming_mem, created_rels = resolver.resolve(
+            db=db,
+            conflict_id=conflict_id,
+            payload=payload,
+        )
+    except ConflictNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ConflictAlreadyResolvedError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except InvalidResolutionError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    return ConflictResolveResponse(
+        conflict=serialize_conflict(conflict),
+        existing_memory=serialize_memory(existing_mem) if existing_mem else None,
+        incoming_memory=serialize_memory(incoming_mem) if incoming_mem else None,
+        relationships_created=[serialize_relationship(r) for r in created_rels],
+    )
