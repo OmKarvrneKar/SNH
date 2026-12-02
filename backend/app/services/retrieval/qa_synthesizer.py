@@ -93,6 +93,21 @@ class GroundedQAService:
             if refined is not None:
                 answer = refined.answer
                 reasoning = refined.reasoning_summary
+                lower_ans = answer.lower()
+                if status == AnswerStatus.SUPPORTED and any(
+                    phrase in lower_ans
+                    for phrase in (
+                        "does not contain information",
+                        "does not contain any information",
+                        "not contain information about",
+                        "not contain any information",
+                        "no information about",
+                        "no information regarding",
+                        "not recorded in the provided",
+                    )
+                ):
+                    status = AnswerStatus.NOT_FOUND
+                    confidence = 0.0
 
         all_evidence = self._combine_evidence(bundle, interp)
         return QueryResponse(

@@ -3,6 +3,7 @@
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
+from app.core.security import enforce_llm_rate_limit
 from app.database.session import get_db
 from app.schemas.query import QueryRequest, QueryResponse
 from app.services.retrieval.qa_synthesizer import GroundedQAService
@@ -15,7 +16,7 @@ def get_qa_service() -> GroundedQAService:
     return GroundedQAService()
 
 
-@router.post("/query", response_model=QueryResponse)
+@router.post("/query", response_model=QueryResponse, dependencies=[Depends(enforce_llm_rate_limit)])
 def query_memories(
     payload: QueryRequest,
     db: Session = Depends(get_db),

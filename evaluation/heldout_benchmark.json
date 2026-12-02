@@ -1,6 +1,7 @@
 {
-  "dataset_version": "snh-heldout-v2",
-  "description": "Independent 72-case held-out benchmark across 12 challenge categories + LongMemEval-compatible subset, separated from dev test_cases.json.",
+  "dataset_version": "snh-regression-v2",
+  "dataset_kind": "advanced_regression_benchmark",
+  "description": "72-case advanced regression benchmark across 12 categories + LongMemEval-compatible subset (used during development to identify and fix retrieval/QA bugs; frozen untouched evaluation lives in evaluation/fresh_untouched_eval.json).",
   "reference_date": "2026-12-01T12:00:00Z",
   "scenarios": [
     {

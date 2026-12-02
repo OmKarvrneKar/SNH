@@ -4,6 +4,7 @@ from typing import List
 
 from fastapi import APIRouter, Depends
 
+from app.core.security import enforce_llm_rate_limit
 from app.schemas.arena import (
     ArenaCompareRequest,
     ArenaCompareResponse,
@@ -25,7 +26,7 @@ def list_arena_presets() -> List[ArenaPresetScenario]:
     return get_arena_presets()
 
 
-@router.post("/compare", response_model=ArenaCompareResponse)
+@router.post("/compare", response_model=ArenaCompareResponse, dependencies=[Depends(enforce_llm_rate_limit)])
 def compare_rag_vs_memorymesh(
     payload: ArenaCompareRequest,
     service: MemoryArenaService = Depends(get_arena_service),

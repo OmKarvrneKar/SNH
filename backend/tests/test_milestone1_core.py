@@ -195,5 +195,65 @@ def test_health_endpoint(tmp_path):
         assert payload["status"] == "ok"
         assert payload["database"] == "ok"
         assert EXPECTED_TABLES.issubset(set(payload["tables"]))
+        assert "gemini_api_key" not in payload
 
     engine.dispose()
+
+
+def test_public_deployment_security_guards(tmp_path, monkeypatch):
+    """Destructive demo routes respect ADMIN_API_KEY / ALLOW_DESTRUCTIVE_DEMO_ROUTES and AI routes enforce rate limits."""
+    from app.core.config import get_settings
+    from app.core.security import reset_rate_limiter
+
+    db_file = tmp_path / "test_sec.db"
+    engine = build_engine(f"sqlite:///{db_file}")
+    init_db(engine)
+    TestSession = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+
+    app = create_app(run_init_db=False)
+
+    def override_get_db():
+        db = TestSession()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    app.dependency_overrides[get_db] = override_get_db
+
+    try:
+        reset_rate_limiter()
+        monkeypatch.setenv("ALLOW_DESTRUCTIVE_DEMO_ROUTES", "false")
+        monkeypatch.setenv("ADMIN_API_KEY", "")
+        monkeypatch.setenv("LLM_RATE_LIMIT_PER_MINUTE", "2")
+        get_settings.cache_clear()
+
+        with TestClient(app) as client:
+            blocked_reset = client.post("/api/v1/demo/reset")
+            assert blocked_reset.status_code == 403
+
+            blocked_load = client.post("/api/v1/demo/load")
+            assert blocked_load.status_code == 403
+
+            # Admin key mode allows access only when X-Admin-Key matches
+            monkeypatch.setenv("ALLOW_DESTRUCTIVE_DEMO_ROUTES", "true")
+            monkeypatch.setenv("ADMIN_API_KEY", "secret-judge-key")
+            get_settings.cache_clear()
+
+            assert client.post("/api/v1/demo/reset").status_code == 403
+            assert client.post("/api/v1/demo/reset", headers={"X-Admin-Key": "wrong"}).status_code == 403
+            ok_reset = client.post("/api/v1/demo/reset", headers={"X-Admin-Key": "secret-judge-key"})
+            assert ok_reset.status_code == 200
+
+            # Rate limiting on AI endpoints (limit = 2/min)
+            assert client.post("/api/v1/query", json={"question": "What does Atlas use?"}).status_code == 200
+            assert client.post("/api/v1/query", json={"question": "What does Atlas use?"}).status_code == 200
+            limited = client.post("/api/v1/query", json={"question": "What does Atlas use?"})
+            assert limited.status_code == 429
+    finally:
+        reset_rate_limiter()
+        monkeypatch.delenv("ALLOW_DESTRUCTIVE_DEMO_ROUTES", raising=False)
+        monkeypatch.delenv("ADMIN_API_KEY", raising=False)
+        monkeypatch.delenv("LLM_RATE_LIMIT_PER_MINUTE", raising=False)
+        get_settings.cache_clear()
+        engine.dispose()

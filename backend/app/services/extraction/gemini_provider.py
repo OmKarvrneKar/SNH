@@ -1,6 +1,7 @@
 """Google Gemini structured fact extraction provider with strict Pydantic validation."""
 
-from typing import Any, Dict, List, Optional
+import time
+from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, Field, ValidationError
 
@@ -16,16 +17,25 @@ class _GeminiContextKV(BaseModel):
 
 class _GeminiExtractedClaim(BaseModel):
     subject: str
-    entity_type: EntityType = EntityType.OTHER
+    entity_type: Literal[
+        "project",
+        "application",
+        "service",
+        "server",
+        "person",
+        "organization",
+        "location",
+        "other",
+    ] = "other"
     attribute: str
     value: str
     previous_value: Optional[str] = None
     context: List[_GeminiContextKV] = Field(default_factory=list)
     valid_from_raw: Optional[str] = None
     valid_to_raw: Optional[str] = None
-    temporal_precision: TemporalPrecision = TemporalPrecision.UNKNOWN
+    temporal_precision: Literal["EXACT_DATE", "APPROXIMATE", "FUTURE", "UNKNOWN"] = "UNKNOWN"
     is_transition: bool = False
-    certainty_level: CertaintyLevel = CertaintyLevel.DEFINITE
+    certainty_level: Literal["DEFINITE", "PROBABLE", "UNCERTAIN"] = "DEFINITE"
     hedging_phrases: List[str] = Field(default_factory=list)
     evidence_text: str = ""
     extraction_confidence: float = Field(default=0.85, ge=0.0, le=1.0)
@@ -43,7 +53,7 @@ Extract atomic entity-attribute-value facts from the user's input.
 STRICT RULES:
 1. Split compound facts into separate atomic claims (e.g. "uses Flask with PostgreSQL" -> one claim for backend_framework=Flask, one for database=PostgreSQL).
 2. Never invent dates, times, or evidence quotes. Leave valid_from_raw and valid_to_raw null if not stated in the text, and set temporal_precision to UNKNOWN.
-3. Copy exact verbatim substring(s) from the input into evidence_text.
+3. Copy exact verbatim substring(s) from the input into evidence_text, including any causal rationale ("because ...", "due to ...", "to improve ...") when stated.
 4. Capture scope/context dimensions in context (project, application, environment, person, organization, service, location, time_period). For a distinct service like "admin service", set context key="service", value="admin_service".
 5. If the statement contains uncertainty or hedging ("I think", "not sure", "maybe", "rumor"), set certainty_level=UNCERTAIN and list the hedging phrases.
 6. If the input is a migration/upgrade/switch ("migrated from Flask to FastAPI"), set is_transition=true and put the old value in previous_value.
@@ -95,16 +105,34 @@ class GeminiExtractor:
             from google.genai import types
 
             client = self._get_client()
-            response = client.models.generate_content(
-                model=self._model_name,
-                contents=prompt,
-                config=types.GenerateContentConfig(
-                    system_instruction=EXTRACTION_SYSTEM_PROMPT,
-                    temperature=0.0,
-                    response_mime_type="application/json",
-                    response_schema=_GeminiExtractionBatch,
-                ),
+            gen_config = types.GenerateContentConfig(
+                system_instruction=EXTRACTION_SYSTEM_PROMPT,
+                temperature=0.0,
+                response_mime_type="application/json",
+                response_schema=_GeminiExtractionBatch,
             )
+            last_exc: Optional[Exception] = None
+            response = None
+            for attempt in range(2):
+                try:
+                    response = client.models.generate_content(
+                        model=self._model_name,
+                        contents=prompt,
+                        config=gen_config,
+                    )
+                    break
+                except Exception as exc:
+                    last_exc = exc
+                    err_str = str(exc).upper()
+                    is_transient = any(
+                        tok in err_str for tok in ("503", "UNAVAILABLE", "429", "RESOURCE_EXHAUSTED")
+                    )
+                    if attempt == 0 and is_transient:
+                        time.sleep(0.8)
+                        continue
+                    raise
+            if response is None and last_exc is not None:
+                raise last_exc
         except Exception as exc:
             raise ExtractionError(f"Gemini API request failed: {exc}") from exc
 
@@ -120,16 +148,16 @@ class GeminiExtractor:
         claims = [
             ExtractedClaim(
                 subject=item.subject,
-                entity_type=item.entity_type,
+                entity_type=EntityType(item.entity_type),
                 attribute=item.attribute,
                 value=item.value,
                 previous_value=item.previous_value,
                 context={kv.key: kv.value for kv in item.context if kv.key and kv.value},
                 valid_from_raw=item.valid_from_raw,
                 valid_to_raw=item.valid_to_raw,
-                temporal_precision=item.temporal_precision,
+                temporal_precision=TemporalPrecision(item.temporal_precision),
                 is_transition=item.is_transition,
-                certainty_level=item.certainty_level,
+                certainty_level=CertaintyLevel(item.certainty_level),
                 hedging_phrases=item.hedging_phrases,
                 evidence_text=item.evidence_text,
                 extraction_confidence=item.extraction_confidence,

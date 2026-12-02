@@ -155,10 +155,19 @@ class FactExtractor:
             entity_type=claim.entity_type,
             context=merged_ctx,
         )
+        # Drop self-referential context keys that merely repeat the subject entity name
+        cleaned_ctx = {
+            k: v
+            for k, v in folded_ctx.items()
+            if not (
+                k.lower() in {"project", "organization", "application", "entity"}
+                and v.strip().lower().replace(" ", "_") in {canon_entity, canon_entity.removeprefix("project_")}
+            )
+        }
         canon_attr = canonicalize_attribute(claim.attribute)
         canon_val = canonicalize_value(claim.value)
         prev_canon_val = canonicalize_value(claim.previous_value) if claim.previous_value else None
-        ctx_key, ctx_json = canonicalize_context(folded_ctx)
+        ctx_key, ctx_json = canonicalize_context(cleaned_ctx)
 
         certainty, hedges = detect_hedging(
             text=evidence,

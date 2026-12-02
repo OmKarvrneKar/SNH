@@ -27,7 +27,8 @@ class _StoredChunk:
 
 RAG_SYSTEM_PROMPT = """You are a standard Retrieval-Augmented Generation (RAG) assistant.
 Answer the user's question concisely using ONLY the retrieved document chunks provided below.
-Do not invent information outside the chunks. If the chunks do not contain the answer, say so.
+Pay careful attention to dates (reported_at and dates inside text), source_type, and conflicting statements across chunks.
+Do not invent information outside the chunks. If the chunks do not contain enough evidence, say so clearly.
 Cite supporting chunks as [Chunk N]."""
 
 
@@ -126,6 +127,7 @@ class VectorRAGBaseline:
             context_blocks = [
                 {
                     "chunk": c.chunk_index,
+                    "source_type": c.source_type.value,
                     "source_name": c.source_name,
                     "reported_at": c.reported_at.isoformat() if c.reported_at else None,
                     "similarity": c.similarity_score,
@@ -165,8 +167,7 @@ class VectorRAGBaseline:
         relevant = [c for c in retrieved if c.similarity_score >= 0.20]
         if not relevant:
             return (
-                f"Top vector match had low similarity ({retrieved[0].similarity_score:.2f}): "
-                f"[Chunk {retrieved[0].chunk_index}] \"{retrieved[0].text}\""
+                f"Insufficient relevant evidence in retrieved chunks (top similarity={retrieved[0].similarity_score:.2f})."
             )
 
         q_tokens = {

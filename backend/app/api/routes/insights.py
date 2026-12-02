@@ -6,12 +6,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from sqlalchemy.orm import Session, joinedload
 
 from app.api.routes.memories import get_ingestion_service
 from app.api.serializers import serialize_memory
 from app.core.enums import MemoryStatus, RelationType, ResolutionState
+from app.core.security import enforce_llm_rate_limit, require_destructive_guard
 from app.database.session import get_db
 from app.models.memory import (
     ConflictRecord,
@@ -338,7 +339,7 @@ def get_latest_evaluation(db: Session = Depends(get_db)) -> Dict[str, Any]:
     )
 
 
-@router.post("/evaluations/run")
+@router.post("/evaluations/run", dependencies=[Depends(require_destructive_guard)])
 def trigger_evaluation_run(
     embedding_backend: str = Query(default="sentence_transformers"),
     db: Session = Depends(get_db),
@@ -410,7 +411,10 @@ def get_latest_advanced_evaluation(db: Session = Depends(get_db)) -> Dict[str, A
     )
 
 
-@router.post("/evaluations/advanced/run")
+@router.post(
+    "/evaluations/advanced/run",
+    dependencies=[Depends(require_destructive_guard), Depends(enforce_llm_rate_limit)],
+)
 def trigger_advanced_evaluation_run(
     embedding_backend: str = Query(default="sentence_transformers"),
     llm_mode: str = Query(default="fallback"),
@@ -459,7 +463,7 @@ def _clear_memory_tables(db: Session) -> None:
     db.commit()
 
 
-@router.post("/demo/reset", response_model=DashboardSummaryOut)
+@router.post("/demo/reset", response_model=DashboardSummaryOut, dependencies=[Depends(require_destructive_guard)])
 def reset_demo_database(db: Session = Depends(get_db)) -> DashboardSummaryOut:
     """Clear all memory, source, entity, and conflict tables for a fresh demo."""
     _clear_memory_tables(db)
@@ -469,11 +473,13 @@ def reset_demo_database(db: Session = Depends(get_db)) -> DashboardSummaryOut:
 @router.post("/demo/load", response_model=DemoLoadResponse)
 def load_project_atlas_demo(
     preserve_existing: bool = Query(default=False),
+    x_admin_key: Optional[str] = Header(default=None, alias="X-Admin-Key"),
     db: Session = Depends(get_db),
     service: IngestionService = Depends(get_ingestion_service),
 ) -> DemoLoadResponse:
     """Ingest the Project Atlas demo dataset through the real pipeline (optionally preserving existing data)."""
     if not preserve_existing:
+        require_destructive_guard(x_admin_key=x_admin_key)
         _clear_memory_tables(db)
 
     demo_events = [

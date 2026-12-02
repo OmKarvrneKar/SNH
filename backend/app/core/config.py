@@ -1,10 +1,13 @@
 """Application settings and deterministic engine configuration."""
 
 from functools import lru_cache
+from pathlib import Path
 from typing import Dict, List
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+_BACKEND_ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
 
 
 SOURCE_RELIABILITY_DEFAULTS: Dict[str, float] = {
@@ -59,8 +62,13 @@ class Settings(BaseSettings):
 
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000"
 
+    # Public-deployment safety controls (defaults preserve smooth local dev & test UX)
+    admin_api_key: str = ""
+    allow_destructive_demo_routes: bool = True
+    llm_rate_limit_per_minute: int = Field(default=60, ge=0)
+
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=(".env", str(_BACKEND_ENV_FILE)),
         env_file_encoding="utf-8",
         extra="ignore",
     )

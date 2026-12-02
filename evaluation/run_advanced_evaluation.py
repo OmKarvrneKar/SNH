@@ -89,6 +89,10 @@ def run_advanced_evaluation(
     prov_checked = 0
     prov_passed = 0
 
+    mm_status_passes = 0
+    mm_answer_passes = 0
+    rag_answer_passes = 0
+
     for scenario in raw["scenarios"]:
         with tempfile.TemporaryDirectory() as tmp_dir:
             db_file = Path(tmp_dir) / f"{scenario['scenario_id']}.db"
@@ -154,11 +158,16 @@ def run_advanced_evaluation(
 
                     mm_lower = mm_resp.answer.lower()
                     mm_status_ok = mm_resp.status.value == case["expected_status"]
+                    if mm_status_ok:
+                        mm_status_passes += 1
+                    fact_tokens = case.get("expected_fact_contains") or case["expected_answer_contains"]
                     mm_contains_ok = all(tok.lower() in mm_lower for tok in case["expected_answer_contains"])
                     mm_excludes_hits = [tok for tok in case["expected_answer_excludes"] if tok.lower() in mm_lower]
                     mm_excludes_ok = len(mm_excludes_hits) == 0
                     if mm_excludes_hits:
                         mm_stale_errors += 1
+                    if all(tok.lower() in mm_lower for tok in fact_tokens) and mm_excludes_ok:
+                        mm_answer_passes += 1
 
                     expected_vals = set(case["expected_evidence_values"])
                     retrieved_vals = {e.value for e in mm_resp.evidence}
@@ -183,7 +192,7 @@ def run_advanced_evaluation(
 
                     mm_passed = mm_status_ok and mm_contains_ok and mm_excludes_ok and (rec == 1.0) and prov_ok
 
-                    # Conventional Vector RAG query (fair top-k=4 comparison on same question)
+                    # Conventional Vector RAG query (fair top-k=4 comparison, scored ONLY on factual correctness, never MemoryMesh status enums)
                     t1 = time.perf_counter()
                     rag_ans, rag_mode, rag_chunks = rag_baseline.answer_question(
                         question=case["question"],
@@ -193,12 +202,17 @@ def run_advanced_evaluation(
                     rag_latencies.append(rag_ms)
 
                     rag_lower = rag_ans.lower()
-                    rag_contains_ok = all(tok.lower() in rag_lower for tok in case["expected_answer_contains"])
+                    # Strip MemoryMesh-specific enum tokens when evaluating Baseline RAG fairness
+                    mm_only_enums = {"PENDING_REVIEW", "NEEDS_REVIEW", "DISPUTED", "REJECT", "HISTORICAL", "CURRENT"}
+                    rag_fact_tokens = [t for t in fact_tokens if t not in mm_only_enums]
+                    rag_contains_ok = all(tok.lower() in rag_lower for tok in rag_fact_tokens)
                     rag_excludes_hits = [tok for tok in case["expected_answer_excludes"] if tok.lower() in rag_lower]
                     rag_excludes_ok = len(rag_excludes_hits) == 0
                     if rag_excludes_hits:
                         rag_stale_errors += 1
                     rag_passed = rag_contains_ok and rag_excludes_ok
+                    if rag_passed:
+                        rag_answer_passes += 1
 
                     cat = case["category"]
                     cat_totals[cat] = cat_totals.get(cat, 0) + 1
@@ -251,6 +265,8 @@ def run_advanced_evaluation(
             "failed_count": total - mm_passed_cnt,
             "metrics": {
                 "overall_pass_rate": round(mm_passed_cnt / total, 4) if total else 0.0,
+                "answer_correctness": round(mm_answer_passes / total, 4) if total else 0.0,
+                "lifecycle_status_accuracy": round(mm_status_passes / total, 4) if total else 0.0,
                 "current_state_accuracy": _cat_acc(mm_cat_passes, ["knowledge_updates", "out_of_order_ingestion", "duplicate_paraphrases"]),
                 "historical_state_accuracy": _cat_acc(mm_cat_passes, ["historical_retrieval", "temporal_overlap_boundaries"]),
                 "conflict_handling_accuracy": _cat_acc(mm_cat_passes, ["contradictions", "source_reliability", "memory_poisoning", "dependency_impact"]),

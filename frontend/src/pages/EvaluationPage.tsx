@@ -169,7 +169,7 @@ export function EvaluationPage() {
                 activeSuite === "advanced" ? "bg-indigo-600 text-white" : "text-zinc-400 hover:text-zinc-200"
               }`}
             >
-              Held-Out Lab (72 Cases)
+              Regression Lab (72 Cases)
             </button>
             <button
               type="button"
@@ -235,7 +235,7 @@ export function EvaluationPage() {
 
           {advQuery.isError && !advReport && (
             <div className="p-5 rounded-xl bg-zinc-900/60 border border-zinc-800 text-xs text-zinc-300 flex items-center justify-between gap-3">
-              <span>No held-out evaluation report found yet. Click &ldquo;Run Suite&rdquo; to execute the 72-case comparison.</span>
+              <span>No advanced regression report found yet. Click &ldquo;Run Suite&rdquo; to execute the 72-case comparison.</span>
               <button
                 onClick={() => runAdvMutation.mutate()}
                 className="px-3 py-1.5 rounded-lg bg-indigo-600 text-white font-medium shrink-0"
@@ -251,7 +251,7 @@ export function EvaluationPage() {
                 <div className="flex items-center gap-2 text-zinc-300">
                   <Info className="w-4 h-4 text-sky-400 shrink-0" />
                   <span>
-                    Held-Out Benchmark · <span className="font-mono text-zinc-100">{advReport.dataset_version}</span> ·{" "}
+                    Advanced Regression Benchmark · <span className="font-mono text-zinc-100">{advReport.dataset_version}</span> ·{" "}
                     <strong className="text-zinc-100">{advReport.dataset_size} cases</strong> ·{" "}
                     <span className="font-mono text-indigo-300">
                       {advReport.embedding_backend} / {advReport.llm_mode}

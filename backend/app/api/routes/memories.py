@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.api.serializers import serialize_conflict, serialize_memory, serialize_relationship
 from app.core.enums import MemoryStatus, VerificationStatus
+from app.core.security import enforce_llm_rate_limit
 from app.database.session import get_db
 from app.models.memory import ConflictRecord, Entity, Memory, MemoryProvenance, MemoryRelationship
 from app.schemas.insights import MemoryDetailOut
@@ -25,7 +26,7 @@ def get_ingestion_service() -> IngestionService:
     return IngestionService()
 
 
-@router.post("/ingest", response_model=IngestResponse)
+@router.post("/ingest", response_model=IngestResponse, dependencies=[Depends(enforce_llm_rate_limit)])
 def ingest_memory(
     payload: IngestRequest,
     db: Session = Depends(get_db),
