@@ -85,22 +85,21 @@ def link_automatic_dependencies(db: Session, memory: Memory) -> List[MemoryRelat
         .all()
     )
 
-    def _compatible_context(mem_a: Memory, mem_b: Memory) -> bool:
+    def _compatible_context(dependent_mem: Memory, upstream_mem: Memory) -> bool:
         return (
-            mem_a.context_key == mem_b.context_key
-            or mem_a.context_key == "scope:default"
-            or mem_b.context_key == "scope:default"
+            dependent_mem.context_key == upstream_mem.context_key
+            or (
+                dependent_mem.context_key != "scope:default"
+                and upstream_mem.context_key == "scope:default"
+            )
         )
 
     created: List[MemoryRelationship] = []
     upstream_attrs = ATTRIBUTE_DEPENDENCIES.get(memory.attribute, set())
 
     for other in entity_active:
-        if not _compatible_context(memory, other):
-            continue
-
         # Case 1: Newly inserted memory depends on `other`
-        if other.attribute in upstream_attrs:
+        if other.attribute in upstream_attrs and _compatible_context(memory, other):
             if add_dependency_edge_if_absent(
                 db,
                 dependent_memory_id=memory.id,
@@ -121,7 +120,7 @@ def link_automatic_dependencies(db: Session, memory: Memory) -> List[MemoryRelat
 
         # Case 2: Existing `other` memory depends on newly inserted `memory`
         other_upstreams = ATTRIBUTE_DEPENDENCIES.get(other.attribute, set())
-        if memory.attribute in other_upstreams:
+        if memory.attribute in other_upstreams and _compatible_context(other, memory):
             if add_dependency_edge_if_absent(
                 db,
                 dependent_memory_id=other.id,

@@ -335,7 +335,7 @@ export function EvaluationPage() {
               <div className="rounded-xl bg-zinc-900/60 border border-zinc-800 overflow-hidden">
                 <div className="px-4 py-3 border-b border-zinc-800 flex flex-wrap items-center justify-between gap-2">
                   <h2 className="text-sm font-semibold text-zinc-100">
-                    Individual Held-Out Cases ({filteredAdvCases.length})
+                    Individual Regression Cases ({filteredAdvCases.length})
                   </h2>
                   <div className="flex items-center gap-2 text-xs">
                     <select

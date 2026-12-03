@@ -38,6 +38,7 @@ export function ImpactAnalysisPage({ onSelectMemory }: ImpactAnalysisPageProps) 
     if (memories.length === 0) return;
     if (!selectedMemoryId || !memories.some((m) => m.id === selectedMemoryId)) {
       const preferred =
+        memories.find((m) => m.status === "CURRENT" && m.attribute === "backend_framework" && m.context_key === "scope:default") ||
         memories.find((m) => m.status === "CURRENT" && m.attribute === "backend_framework") ||
         memories.find((m) => m.status === "HISTORICAL") ||
         memories[0];

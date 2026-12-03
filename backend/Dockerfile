@@ -28,7 +28,7 @@ COPY evaluation /workspace/evaluation
 
 RUN addgroup --system appgroup && \
     adduser --system --ingroup appgroup appuser && \
-    mkdir -p /workspace/evaluation/results && \
+    mkdir -p /workspace/evaluation/results /workspace/data && \
     chown -R appuser:appgroup /workspace /opt/hf_cache
 
 USER appuser

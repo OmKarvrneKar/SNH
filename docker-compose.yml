@@ -1,32 +1,14 @@
 services:
-  postgres:
-    image: postgres:16-alpine
-    container_name: memorymesh-postgres
-    restart: unless-stopped
-    environment:
-      POSTGRES_DB: ${POSTGRES_DB:-memorymesh}
-      POSTGRES_USER: ${POSTGRES_USER:-memorymesh}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-memorymesh_dev_pw}
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-memorymesh} -d ${POSTGRES_DB:-memorymesh}"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
-      start_period: 5s
-
   backend:
     build:
       context: .
       dockerfile: backend/Dockerfile
     container_name: memorymesh-backend
     restart: unless-stopped
-    depends_on:
-      postgres:
-        condition: service_healthy
+    volumes:
+      - sqlite_data:/workspace/data
     environment:
-      DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-memorymesh}:${POSTGRES_PASSWORD:-memorymesh_dev_pw}@postgres:5432/${POSTGRES_DB:-memorymesh}
+      DATABASE_URL: ${DATABASE_URL:-sqlite:////workspace/data/memorymesh.db}
       LLM_PROVIDER: ${LLM_PROVIDER:-fallback}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
@@ -66,6 +48,5 @@ services:
       start_period: 10s
 
 volumes:
-  postgres_data:
+  sqlite_data:
     driver: local
-
