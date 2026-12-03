@@ -57,23 +57,25 @@ def test_demo_load_dashboard_explorer_graph_timeline_and_eval(tmp_path):
         assert loaded.status_code == 200
         body = loaded.json()
         assert body["status"] == "loaded"
-        assert body["events_ingested"] == 5
+        assert body["events_ingested"] == 7
 
         summary = body["summary"]
-        # Bottle (hist), Flask (hist), PostgreSQL (curr), Render (pending_review due to Flask->FastAPI),
-        # FastAPI (curr), Django (curr), Node.js (pending_review)
-        assert summary["total_memories"] == 7
-        assert summary["active_memories"] == 3
+        # Bottle (hist), Flask (hist), PostgreSQL (curr), Render (needs_review due to Flask->FastAPI),
+        # FastAPI (curr), Django (curr), Node.js (pending_review),
+        # Sanic (curr billing_service), Tornado (disputed contradiction on billing_service)
+        assert summary["total_memories"] == 9
+        assert summary["active_memories"] == 4
         assert summary["historical_memories"] == 2
         assert summary["pending_review"] == 2
-        assert summary["open_conflicts"] == 2
-        assert summary["sources_count"] == 5
-        assert len(summary["recent_activity"]) >= 5
+        assert summary["disputed_memories"] == 1
+        assert summary["open_conflicts"] == 3
+        assert summary["sources_count"] == 7
+        assert len(summary["recent_activity"]) >= 7
 
         # 2. Dashboard summary endpoint matches
         dash = client.get("/api/v1/dashboard/summary")
         assert dash.status_code == 200
-        assert dash.json()["total_memories"] == 7
+        assert dash.json()["total_memories"] == 9
 
         # 3. Memory Explorer filters (q, as_of, sort, detail)
         search_res = client.get("/api/v1/memories", params={"q": "FastAPI", "sort": "relevance"})
@@ -105,9 +107,18 @@ def test_demo_load_dashboard_explorer_graph_timeline_and_eval(tmp_path):
         timeline = client.get("/api/v1/timeline", params={"entity": "project_atlas"})
         assert timeline.status_code == 200
         entries = timeline.json()["entries"]
-        assert len(entries) == 7
+        assert len(entries) == 9
         values = [e["value"] for e in entries]
-        assert "Bottle" in values and "FastAPI" in values and "Flask" in values
+        assert {"Bottle", "Flask", "FastAPI", "Sanic", "Tornado"}.issubset(set(values))
+
+        # Genuine framework contradiction query (Sanic vs Tornado on billing_service)
+        q_billing = client.post(
+            "/api/v1/query",
+            json={"question": "Does the Atlas billing service use Tornado?", "reference_date": "2026-12-01T12:00:00Z"},
+        )
+        assert q_billing.status_code == 200
+        assert q_billing.json()["status"] == "CONFLICTING"
+        assert "Sanic" in q_billing.json()["answer"] and "Tornado" in q_billing.json()["answer"]
 
         # 6. Query shortcuts without explicit entity name ("admin service", "Why was Flask replaced?")
         q_admin = client.post(
@@ -125,7 +136,7 @@ def test_demo_load_dashboard_explorer_graph_timeline_and_eval(tmp_path):
         assert q_flask.json()["status"] == "UNCERTAIN"
         assert "Flask" in q_flask.json()["answer"]
 
-        # 7. Evaluations endpoints (run + latest)
+        # 7. Evaluations endpoints (run + latest + fresh untouched preserved endpoints)
         eval_run = client.post("/api/v1/evaluations/run", params={"embedding_backend": "hash"})
         assert eval_run.status_code == 200
         ev_json = eval_run.json()
@@ -135,6 +146,16 @@ def test_demo_load_dashboard_explorer_graph_timeline_and_eval(tmp_path):
         eval_latest = client.get("/api/v1/evaluations/latest")
         assert eval_latest.status_code == 200
         assert eval_latest.json()["dataset_size"] == 22
+
+        fresh_fallback = client.get("/api/v1/evaluations/fresh/latest")
+        assert fresh_fallback.status_code == 200
+        assert fresh_fallback.json()["dataset_size"] == 28
+        assert fresh_fallback.json()["evaluation_kind"] == "original_untouched"
+
+        fresh_gemini = client.get("/api/v1/evaluations/fresh-gemini/latest")
+        assert fresh_gemini.status_code == 200
+        assert fresh_gemini.json()["dataset_size"] == 9
+        assert fresh_gemini.json()["evaluation_kind"] == "original_untouched"
 
         # 7. Demo reset clears memory tables cleanly
         reset = client.post("/api/v1/demo/reset")
@@ -154,6 +175,6 @@ def test_demo_load_dashboard_explorer_graph_timeline_and_eval(tmp_path):
         assert custom.status_code == 200
         seeded = client.post("/api/v1/demo/load", params={"preserve_existing": "true"})
         assert seeded.status_code == 200
-        assert seeded.json()["summary"]["total_memories"] == 8  # 1 user + 7 Project Atlas demo memories
+        assert seeded.json()["summary"]["total_memories"] == 10  # 1 user + 9 Project Atlas demo memories
 
     engine.dispose()

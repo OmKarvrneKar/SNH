@@ -110,7 +110,11 @@ class GroundedQAService:
                     status = AnswerStatus.NOT_FOUND
                     confidence = 0.0
 
-        all_evidence = self._combine_evidence(bundle, interp)
+        answer, all_evidence = self._reconcile_citations_and_evidence(
+            answer=answer,
+            bundle=bundle,
+            interp=interp,
+        )
         return QueryResponse(
             answer=answer,
             status=status,
@@ -126,23 +130,67 @@ class GroundedQAService:
         )
 
     @staticmethod
-    def _combine_evidence(bundle: RetrievalBundle, interp: QueryInterpretation) -> List[EvidenceItemOut]:
+    def _reconcile_citations_and_evidence(
+        answer: str,
+        bundle: RetrievalBundle,
+        interp: QueryInterpretation,
+    ) -> tuple[str, List[EvidenceItemOut]]:
+        """Guarantee every [uuid] cited in the answer exists in returned evidence and drop unbacked citations."""
+        all_items: dict[str, EvidenceItemOut] = {}
+        for pool in (
+            bundle.primary_memories,
+            bundle.other_context_memories,
+            bundle.supporting_history,
+            bundle.target_conflict_memories,
+        ):
+            for item in pool:
+                all_items.setdefault(item.memory_id, item)
+
         seen = set()
         combined: List[EvidenceItemOut] = []
+
         if interp.intent == QueryIntent.COMPARISON:
             ordered_pools = [bundle.primary_memories, bundle.other_context_memories]
         elif interp.intent == QueryIntent.CONFLICT_STATUS:
-            ordered_pools = [bundle.primary_memories, bundle.target_conflict_memories]
+            ordered_pools = [
+                bundle.primary_memories,
+                bundle.other_context_memories,
+                bundle.target_conflict_memories,
+            ]
         elif interp.intent == QueryIntent.EXPLANATION:
             ordered_pools = [bundle.primary_memories, bundle.supporting_history[:1]]
         else:
-            ordered_pools = [bundle.primary_memories]
+            ordered_pools = [
+                bundle.primary_memories,
+                bundle.other_context_memories if not interp.context_key else [],
+                bundle.target_conflict_memories,
+            ]
+
         for pool in ordered_pools:
             for item in pool:
                 if item.memory_id not in seen:
                     seen.add(item.memory_id)
                     combined.append(item)
-        return combined
+
+        uuid_pattern = re.compile(
+            r"\[([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\]",
+            re.IGNORECASE,
+        )
+        valid_lookup_lower = {k.lower(): k for k in all_items}
+
+        def _replace_citation(match: re.Match[str]) -> str:
+            raw_id = match.group(1)
+            canonical_id = valid_lookup_lower.get(raw_id.lower())
+            if canonical_id is None:
+                return ""
+            if canonical_id not in seen:
+                seen.add(canonical_id)
+                combined.append(all_items[canonical_id])
+            return f"[{canonical_id}]"
+
+        cleaned_answer = uuid_pattern.sub(_replace_citation, answer)
+        cleaned_answer = re.sub(r"\s{2,}", " ", cleaned_answer).replace(" .", ".").strip()
+        return cleaned_answer, combined
 
     def _synthesize_deterministic(
         self,

@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, CheckCircle2, Info, Send, Sparkles } from "lucide-react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ArrowRight, CheckCircle2, Info, Send, ShieldCheck, Sparkles } from "lucide-react";
 import { memoryApi } from "../services/api";
 import type { IngestResponse, SourceType } from "../types/memory";
 import {
@@ -64,6 +64,13 @@ export function IngestPage({ onSelectMemory }: IngestPageProps) {
   const [referenceDate, setReferenceDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [result, setResult] = useState<IngestResponse | null>(null);
 
+  const healthQuery = useQuery({
+    queryKey: ["health"],
+    queryFn: () => memoryApi.getHealth(),
+  });
+  const canMutate = healthQuery.data?.mutations_enabled !== false;
+  const sourceTrustCapped = healthQuery.data?.unauthenticated_source_trust_capped === true;
+
   const ingestMutation = useMutation({
     mutationFn: () => {
       const contextHint =
@@ -105,6 +112,25 @@ export function IngestPage({ onSelectMemory }: IngestPageProps) {
           Extract atomic claims, normalize context &amp; dates, evaluate conflicts against existing memory, and persist decisions atomically.
         </p>
       </div>
+
+      {/* Public Demo / Source-Trust Safety Notices */}
+      {!canMutate && (
+        <div className="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-xs text-emerald-200 flex items-center gap-2.5">
+          <ShieldCheck className="w-4 h-4 shrink-0" />
+          <span>
+            Public demonstration mode is active: shared-workspace ingestion is locked so visitors cannot corrupt shared demo data. Use{" "}
+            <a href="/arena" className="underline font-semibold">Memory Arena</a> for isolated live statement experiments.
+          </span>
+        </div>
+      )}
+      {canMutate && sourceTrustCapped && (
+        <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-200 flex items-center gap-2">
+          <Info className="w-4 h-4 shrink-0" />
+          <span>
+            Server-side source verification active: unauthenticated submissions claiming trusted labels (official_doc, architecture_decision, commit) are capped to user-level reliability (0.65).
+          </span>
+        </div>
+      )}
 
       {/* Starter Presets */}
       <div className="flex flex-wrap gap-2">
@@ -218,7 +244,7 @@ export function IngestPage({ onSelectMemory }: IngestPageProps) {
           </span>
           <button
             type="submit"
-            disabled={ingestMutation.isPending}
+            disabled={!canMutate || ingestMutation.isPending}
             className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-medium bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white transition-colors"
           >
             <Send className="w-3.5 h-3.5" />

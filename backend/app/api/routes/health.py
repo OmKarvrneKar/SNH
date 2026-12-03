@@ -21,6 +21,11 @@ def health_check(db: Session = Depends(get_db)) -> HealthResponse:
     except Exception as exc:
         raise HTTPException(status_code=503, detail=f"Database unavailable: {exc}") from exc
 
+    has_admin_key = bool(settings.admin_api_key.strip())
+    destructive_enabled = settings.allow_destructive_demo_routes and not settings.public_demo_mode and not has_admin_key
+    mutations_enabled = not settings.public_demo_mode and not has_admin_key
+    trust_capped = (not settings.trust_unauthenticated_source_types) or has_admin_key or settings.public_demo_mode
+
     return HealthResponse(
         status="ok",
         app_name=settings.app_name,
@@ -29,5 +34,9 @@ def health_check(db: Session = Depends(get_db)) -> HealthResponse:
         llm_provider=settings.resolved_llm_provider,
         embedding_model=settings.embedding_model,
         tables=tables,
+        public_demo_mode=settings.public_demo_mode,
+        destructive_routes_enabled=destructive_enabled,
+        mutations_enabled=mutations_enabled,
+        unauthenticated_source_trust_capped=trust_capped,
     )
 

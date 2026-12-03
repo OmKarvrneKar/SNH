@@ -151,8 +151,10 @@ Verified directly against live `gemini-2.5-flash` with credentials loaded secure
   8. Current (`FastAPI`) and Historical (`Flask` as of `2026-11-15`) QA returned `SUPPORTED` answers with exact `[uuid]` citations; Project Atlas `/query` confirmed current (`FastAPI` + `Django`), 2024 historical (`Bottle`), and admin service (`Django`).
   9. *(Post-fix verification with live `gemini-2.5-flash`: `"What Kubernetes version does Project Atlas use?"` -> `NOT_FOUND`, `0` evidence; `"What message broker does Project Atlas use?"` -> `NOT_FOUND`, `0` evidence; `"What framework does Project Atlas currently use?"` -> `SUPPORTED`, `FastAPI` `[uuid]`.)*
 
-### 8.2 Browser Automation Blocker & Manual UI Checklist
-Chrome DevTools MCP reported `BLOCKED`: missing `C:\Users\Omkar\AppData\Local\Google\Chrome\User Data\DevToolsActivePort (ENOENT)`, so live Chrome UI screenshots were **not** captured. Use this 2-minute checklist after running backend + frontend locally:
+### 8.2 Live Playwright Headless Browser Audit
+Playwright (headless Chromium) verified the live Vite (`127.0.0.1:5173`) + FastAPI (`127.0.0.1:8000`) application with SQLite + live `gemini-2.5-flash` across dark & light `/` (`Dashboard`), `/arena` (side-by-side Gemini comparison with collapsible setup & separated ingest/query latencies), `/ask` (4 verified clickable `[uuid]` citations matching returned `evidence`), `/conflicts` (genuine `Sanic` vs `Tornado` framework contradiction on `service:atlas_billing_service`), `/graph` (layered left-to-right DAG with non-overlapping bottom-left `MiniMap`), `/impact` (non-mutating `FastAPI -> Litestar` preview explanation), and `/evaluation` (all 4 benchmark tabs including preserved Untouched Fresh 28 and Untouched Gemini 9)—logging **`0` console errors, `0` uncaught page errors, and `0` HTTP >= 400 responses**.
+
+*(Manual walkthrough checklist for local judges after startup:)*
 1. Open `http://127.0.0.1:5173/` (`Dashboard`): confirm `Backend API Connected`, active LLM badge (`Gemini Live` or `Deterministic Fallback`), KPI cards, and `Seed Demo (Preserve Existing)` / `Reset` controls.
 2. Open `/ingest`: submit a migration statement and expand **Why did MemoryMesh decide this?** to inspect rule identifiers and confidence breakdown.
 3. Open `/arena`: run any preset and verify side-by-side latency, retrieved chunks, and correctness badges.
@@ -166,21 +168,21 @@ Chrome DevTools MCP reported `BLOCKED`: missing `C:\Users\Omkar\AppData\Local\Go
 
 ## 9. Deployment & Public-Access Security Verification
 
-- **Backend Regression Suite (`pytest -v`):** **47 / 47 passed** (`47.00s`, including attribute-gating, `BEFORE` vs `AS_OF`, previous-value preservation, and `test_public_deployment_security_guards`).
-- **Frontend Regression & Build:** `vitest run` (`3/3` passed) and `npm run build` (`tsc -b && vite build` in `18.44s`), zero occurrences of `GEMINI_API_KEY` or `ADMIN_API_KEY` in `frontend/src/`.
-- **Docker Compose Static Check (`docker compose config -q`):** Exited `0` (verified `postgres:16-alpine` healthcheck, `backend` healthcheck, `frontend` Nginx proxy, CORS, and env mappings).
+- **Backend Regression Suite (`pytest -v`):** **48 / 48 passed** (`58.50s`, including citation integrity reconciliation, Sanic vs Tornado framework contradiction demo, non-mutating Litestar impact preview, attribute-gating, `BEFORE` vs `AS_OF`, previous-value preservation, and `test_public_deployment_security_guards`).
+- **Frontend Regression & Build:** `vitest run` (`3/3` passed) and `npm run build` (`tsc -b && vite build` in `30.66s`), zero occurrences of `GEMINI_API_KEY` or `ADMIN_API_KEY` in `frontend/src/` or `frontend/dist/`.
+- **Docker Compose Static Check (`docker compose config -q`):** Exited `0` (verified zero-setup SQLite volume `sqlite_data:/workspace/data`, `backend` healthcheck, `frontend` Nginx proxy, CORS, `PUBLIC_DEMO_MODE`, and env mappings).
 - **Docker Container Build/Startup:** Not executed because Docker Desktop Linux Engine daemon (`//./pipe/dockerDesktopLinuxEngine`) was not running on the Windows host.
 - **Public-Access Security Controls (`backend/app/core/security.py`, `.env.production.example`):**
   - `GEMINI_API_KEY` never exposed in API responses, logs, or frontend bundles.
-  - `ALLOW_DESTRUCTIVE_DEMO_ROUTES=false` and/or `ADMIN_API_KEY` (`X-Admin-Key`) lock down `/demo/reset`, destructive `/demo/load`, and `/evaluations/*/run` (`403` verified in tests).
+  - `ALLOW_DESTRUCTIVE_DEMO_ROUTES=false`, `PUBLIC_DEMO_MODE=true`, `TRUST_UNAUTHENTICATED_SOURCE_TYPES=false`, and `ADMIN_API_KEY` (`X-Admin-Key`) lock down `/demo/reset`, `/demo/load`, `/evaluations/*/run`, `/conflicts/{id}/resolve`, and shared `/memories/ingest` (`403` verified in tests), while exposing safe boolean status flags in `/api/v1/health` so the UI shows clear read-only banners.
   - `LLM_RATE_LIMIT_PER_MINUTE` applies a sliding-window per-client cap (`429` verified in tests); `CORS_ORIGINS` uses explicit origins.
-  - **Public Multi-User Blocker:** While `/arena/compare` is isolated per request in ephemeral SQLite DBs, `POST /api/v1/memories/ingest` and `POST /api/v1/conflicts/{id}/resolve` write to the shared DB without per-user auth/tenant isolation—keep behind authenticated access or read-only/demo gateway controls on public deployments.
+  - **Public Multi-User Note:** `/arena/compare` is isolated per request in ephemeral SQLite DBs even when public shared writes are disabled via `PUBLIC_DEMO_MODE=true`.
 
 ---
 
 ## 10. Known Limitations & Final Recommendations
 
 1. **Deterministic Fallback Coverage:** Fallback regex patterns miss niche service context phrasings (`f_ctx_3`), whereas live Gemini extracts open-domain prose cleanly; naive substring exclusion (`expected_answer_excludes`) can also flag faithful Gemini answers that quote `"migrated from <old>"` from `evidence_text`.
-2. **Single-Tenant Shared DB Writes:** Protect write routes (`ingest`, `resolve`) with API gateway authentication before exposing an untrusted multi-user internet deployment.
-3. **Production Deployment Checklist:** Set `ALLOW_DESTRUCTIVE_DEMO_ROUTES=false`, a strong `ADMIN_API_KEY`, `LLM_RATE_LIMIT_PER_MINUTE=20`, exact `CORS_ORIGINS`, and `postgres` credentials in `.env`.
+2. **Public Deployment Checklist:** Set `PUBLIC_DEMO_MODE=true`, `TRUST_UNAUTHENTICATED_SOURCE_TYPES=false`, `ALLOW_DESTRUCTIVE_DEMO_ROUTES=false`, a strong `ADMIN_API_KEY`, `LLM_RATE_LIMIT_PER_MINUTE=20`, and exact `CORS_ORIGINS` in `.env` (already preconfigured in `.env.production.example`).
+3. **Optional PostgreSQL Switch:** Zero-setup SQLite is the default (`DATABASE_URL=sqlite:////workspace/data/memorymesh.db`); switch `DATABASE_URL` to a managed PostgreSQL instance if horizontal multi-writer scaling is needed later.
 

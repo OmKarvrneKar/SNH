@@ -15,4 +15,7 @@ class HealthResponse(BaseModel):
     llm_provider: str
     embedding_model: str
     tables: List[str]
-
+    public_demo_mode: bool = False
+    destructive_routes_enabled: bool = True
+    mutations_enabled: bool = True
+    unauthenticated_source_trust_capped: bool = False

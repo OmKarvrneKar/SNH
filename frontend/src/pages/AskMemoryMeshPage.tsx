@@ -30,6 +30,7 @@ interface AskMemoryMeshPageProps {
 const STARTER_PROMPTS = [
   "What framework does Project Atlas currently use?",
   "What framework did Atlas use before November 28, 2026?",
+  "Does the Atlas billing service use Tornado?",
   "What framework does the Atlas admin service use?",
   "Does Atlas use Node.js?",
   "Why did Atlas change frameworks?",
@@ -38,25 +39,30 @@ const STARTER_PROMPTS = [
 
 function renderAnswerWithMemoryLinks(
   answer: string,
-  validIds: Set<string>,
+  evidenceMap: Map<string, { value: string; contextKey: string }>,
   onSelectMemory: (id: string) => void
 ) {
   const parts = answer.split(/(\[[0-9a-f-]{36}\])/gi);
   return parts.map((part, idx) => {
     const match = part.match(/^\[([0-9a-f-]{36})\]$/i);
-    if (match && validIds.has(match[1])) {
-      const memId = match[1];
-      return (
-        <button
-          key={`${memId}-${idx}`}
-          type="button"
-          onClick={() => onSelectMemory(memId)}
-          className="mx-0.5 px-1.5 py-0.5 rounded bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-500/40 font-mono text-[11px] text-indigo-200 transition-colors"
-          title="Open memory provenance detail"
-        >
-          {memId.slice(0, 8)}...
-        </button>
+    if (match) {
+      const canonical = [...evidenceMap.keys()].find(
+        (k) => k.toLowerCase() === match[1].toLowerCase()
       );
+      if (canonical) {
+        const meta = evidenceMap.get(canonical);
+        return (
+          <button
+            key={`${canonical}-${idx}`}
+            type="button"
+            onClick={() => onSelectMemory(canonical)}
+            className="mx-0.5 px-1.5 py-0.5 rounded bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-500/40 font-mono text-[11px] text-indigo-200 transition-colors inline-flex items-center gap-1 align-baseline"
+            title={`Inspect memory provenance (${meta?.value ?? canonical})`}
+          >
+            <span>{meta?.value ? `${meta.value} · ` : ""}{canonical.slice(0, 8)}</span>
+          </button>
+        );
+      }
     }
     return <Fragment key={idx}>{part}</Fragment>;
   });
@@ -188,7 +194,23 @@ export function AskMemoryMeshPage({ onSelectMemory }: AskMemoryMeshPageProps) {
         <div className="space-y-5">
           {history.map((entry, idx) => {
             const resp = entry.response;
-            const validIds = new Set(resp.evidence.map((e) => e.memory_id));
+            const evidenceMap = new Map(
+              resp.evidence.map((e) => [
+                e.memory_id,
+                { value: e.value, contextKey: e.context_key },
+              ])
+            );
+
+            const statusBanner =
+              resp.status === "NOT_FOUND"
+                ? "Unsupported / Missing Evidence — Refused to Hallucinate"
+                : resp.status === "CONFLICTING"
+                ? "Unresolved Conflict Disclosed — Competing Claims Preserved"
+                : resp.status === "UNCERTAIN"
+                ? "Uncertain Claim / Incomplete Historical Coverage"
+                : resp.intent === "HISTORICAL_STATE"
+                ? "Bi-Temporal Historical Lookup"
+                : "Verified Current / Context-Scoped Truth";
 
             return (
               <article
@@ -198,25 +220,32 @@ export function AskMemoryMeshPage({ onSelectMemory }: AskMemoryMeshPageProps) {
                 {/* Header: Question & Status */}
                 <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-zinc-800">
                   <div>
-                    <div className="text-[11px] text-zinc-500 uppercase tracking-wider">Question</div>
-                    <h2 className="text-sm font-semibold text-zinc-100 mt-0.5">{entry.question}</h2>
+                    <div className="text-[11px] text-indigo-300 uppercase tracking-wider font-medium">
+                      {statusBanner}
+                    </div>
+                    <h2 className="text-base font-semibold text-zinc-100 mt-0.5">{entry.question}</h2>
                   </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <AnswerStatusBadge status={resp.status} />
-                    <span className="px-2 py-0.5 rounded bg-zinc-800 text-zinc-300 font-mono text-[11px]">
-                      {resp.intent}
+                  <div className="flex flex-col items-end gap-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <AnswerStatusBadge status={resp.status} />
+                      <span className="px-2 py-0.5 rounded bg-zinc-800 text-zinc-200 font-mono text-[11px]">
+                        {resp.intent}
+                      </span>
+                      <ConfidenceMeter value={resp.confidence} />
+                    </div>
+                    <span className="text-[10px] text-zinc-400">
+                      Heuristic confidence score (uncalibrated)
                     </span>
-                    <ConfidenceMeter value={resp.confidence} />
                   </div>
                 </div>
 
                 {/* Grounded Answer */}
-                <div className="p-4 rounded-lg bg-zinc-950/70 border border-zinc-800/90 space-y-1.5">
-                  <div className="text-[11px] uppercase tracking-wider text-indigo-300 font-medium">
-                    Grounded Answer
+                <div className="p-4 rounded-lg bg-zinc-950/75 border border-zinc-800/90 space-y-1.5">
+                  <div className="text-[11px] uppercase tracking-wider text-indigo-300 font-semibold">
+                    Grounded Answer (Click citations to inspect provenance)
                   </div>
-                  <p className="text-sm text-zinc-100 leading-relaxed">
-                    {renderAnswerWithMemoryLinks(resp.answer, validIds, onSelectMemory)}
+                  <p className="text-base text-zinc-100 leading-relaxed">
+                    {renderAnswerWithMemoryLinks(resp.answer, evidenceMap, onSelectMemory)}
                   </p>
                 </div>
 

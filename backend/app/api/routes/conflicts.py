@@ -12,6 +12,7 @@ from app.api.serializers import (
     serialize_source,
 )
 from app.core.enums import ResolutionCategory, ResolutionState
+from app.core.security import require_mutation_guard
 from app.database.session import get_db
 from app.models.memory import ConflictRecord
 from app.schemas.conflict import (
@@ -73,7 +74,7 @@ def get_conflict_detail(
     )
 
 
-@router.post("/{conflict_id}/resolve", response_model=ConflictResolveResponse)
+@router.post("/{conflict_id}/resolve", response_model=ConflictResolveResponse, dependencies=[Depends(require_mutation_guard)])
 def resolve_conflict(
     conflict_id: str,
     payload: ConflictResolveRequest,

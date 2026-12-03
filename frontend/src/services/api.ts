@@ -10,6 +10,7 @@ import type {
   DashboardSummaryOut,
   DemoLoadResponse,
   EvaluationReport,
+  FreshEvaluationReport,
   GraphResponseOut,
   HealthResponse,
   ImpactAnalysisOut,
@@ -200,6 +201,12 @@ export const memoryApi = {
 
   getLatestAdvancedEvaluation: () =>
     request<AdvancedEvaluationReport>("/evaluations/advanced/latest"),
+
+  getOriginalFreshEvaluation: () =>
+    request<FreshEvaluationReport>("/evaluations/fresh/latest"),
+
+  getOriginalFreshGeminiEvaluation: () =>
+    request<FreshEvaluationReport>("/evaluations/fresh-gemini/latest"),
 
   runAdvancedEvaluation: (
     embeddingBackend: "sentence_transformers" | "hash" = "sentence_transformers",

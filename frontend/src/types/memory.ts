@@ -50,6 +50,10 @@ export interface HealthResponse {
   llm_provider: string;
   embedding_model: string;
   tables: string[];
+  public_demo_mode?: boolean;
+  destructive_routes_enabled?: boolean;
+  mutations_enabled?: boolean;
+  unauthenticated_source_trust_capped?: boolean;
 }
 
 export interface ProvenanceOut {
@@ -666,5 +670,65 @@ export interface AdvancedEvaluationReport {
   failures: AdvancedEvalCaseResult[];
   results: AdvancedEvalCaseResult[];
   limitations: string[];
+}
+
+export interface FreshEvalCaseResult {
+  id: string;
+  category: string;
+  question: string;
+  mm_answer_correct: boolean;
+  rag_answer_correct: boolean;
+  mm_status_matched: boolean;
+  expected_status: string;
+  actual_status: string;
+  provenance_ok: boolean;
+  mm_stale_leaked: string[];
+  rag_stale_leaked: string[];
+  mm_missing: string[];
+  rag_missing: string[];
+  mm_latency_ms: number;
+  rag_latency_ms: number;
+  rag_mode: string;
+  mm_answer: string;
+  rag_answer: string;
+}
+
+export interface FreshEvaluationMetrics {
+  answer_correct_count: number;
+  answer_correctness: number;
+  lifecycle_status_accuracy?: number;
+  stale_answer_error_rate: number;
+  stale_answer_error_rate_applicable?: number;
+  all_temporal_history_accuracy?: number;
+  historical_accuracy: number;
+  conflict_disclosure: number;
+  evidence_accuracy?: number;
+  unsupported_rejection: number;
+  avg_latency_ms: number;
+  p95_latency_ms: number;
+}
+
+export interface FreshEvaluationReport {
+  evaluation_kind?: string;
+  run_label?: string;
+  created_at?: string;
+  dataset_version: string;
+  embedding_backend: string;
+  embedding_model: string;
+  llm_mode: string;
+  gemini_model: string | null;
+  gemini_subset_only: boolean;
+  dataset_size: number;
+  denominators?: Record<string, number>;
+  memory_mesh: FreshEvaluationMetrics;
+  baseline_vector_rag: FreshEvaluationMetrics;
+  category_breakdown: Record<
+    string,
+    { total: number; mm_answer_ok: number; rag_answer_ok: number; mm_lifecycle_ok: number }
+  >;
+  mm_failures: FreshEvalCaseResult[];
+  results: FreshEvalCaseResult[];
+  limitations: string[];
+  post_fix_regression?: FreshEvaluationReport;
 }
 

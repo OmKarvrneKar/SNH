@@ -25,7 +25,7 @@ const DARK_EDGE_COLORS: Record<string, string> = {
   CONFLICTS_WITH: "#fb7185",
   SUPPORTS: "#38bdf8",
   DEPENDS_ON: "#fbbf24",
-  HAS_FACT: "#52525b",
+  HAS_FACT: "#64748b",
 };
 
 const LIGHT_EDGE_COLORS: Record<string, string> = {
@@ -34,7 +34,7 @@ const LIGHT_EDGE_COLORS: Record<string, string> = {
   CONFLICTS_WITH: "#e11d48",
   SUPPORTS: "#0284c7",
   DEPENDS_ON: "#d97706",
-  HAS_FACT: "#64748b",
+  HAS_FACT: "#94a3b8",
 };
 
 function getNodeColors(
@@ -87,12 +87,11 @@ function getNodeColors(
       text: "#e0f2fe",
     };
   }
-  // Memory status styling
   switch (node.status) {
     case "CURRENT":
       return { bg: "#052e16", border: isSelected ? "#6ee7b7" : "#10b981", text: "#ecfdf5" };
     case "HISTORICAL":
-      return { bg: "#18181b", border: isSelected ? "#a1a1aa" : "#52525b", text: "#d4d4d8" };
+      return { bg: "#18181b", border: isSelected ? "#a1a1aa" : "#71717a", text: "#e4e4e7" };
     case "PENDING_REVIEW":
     case "NEEDS_REVIEW":
     case "DISPUTED":
@@ -100,7 +99,7 @@ function getNodeColors(
     case "REJECTED":
       return { bg: "#450a0a", border: isSelected ? "#fda4af" : "#e11d48", text: "#ffe4e6" };
     default:
-      return { bg: "#18181b", border: isSelected ? "#818cf8" : "#3f3f46", text: "#f4f4f5" };
+      return { bg: "#18181b", border: isSelected ? "#818cf8" : "#52525b", text: "#f4f4f5" };
   }
 }
 
@@ -127,89 +126,134 @@ export function MemoryFlowGraph({
       });
     }
 
+    // Separate memories into clear left-to-right layers so temporal chains, dependencies, and conflicts stay readable
+    const upstreamOrHistorical: GraphNodeOut[] = [];
+    const activeDefaultOrDb: GraphNodeOut[] = [];
+    const downstreamOrConflict: GraphNodeOut[] = [];
+
+    memoryNodes.forEach((n) => {
+      if (n.status === "HISTORICAL") {
+        upstreamOrHistorical.push(n);
+      } else if (
+        n.status === "NEEDS_REVIEW" ||
+        n.status === "PENDING_REVIEW" ||
+        n.status === "DISPUTED" ||
+        (n.subtitle && n.subtitle !== "scope:default")
+      ) {
+        downstreamOrConflict.push(n);
+      } else {
+        activeDefaultOrDb.push(n);
+      }
+    });
+
     const positioned: Node[] = [];
+
+    const maxRows = Math.max(
+      1,
+      upstreamOrHistorical.length,
+      activeDefaultOrDb.length,
+      downstreamOrConflict.length,
+      sourceNodes.length
+    );
+    const canvasHeight = Math.max(420, maxRows * 130);
 
     entityNodes.forEach((n, i) => {
       const style = getNodeColors(n, n.id === focusedNodeId, isDark);
       positioned.push({
         id: n.id,
-        position: { x: 40, y: 180 + i * 160 },
+        position: { x: 40, y: Math.max(80, canvasHeight / 2 - 60) + i * 160 },
         data: {
           label: (
-            <div className="text-left space-y-0.5">
-              <div className="text-[10px] uppercase tracking-wider opacity-75">Entity</div>
-              <div className="font-semibold text-xs">{n.label}</div>
-              {n.subtitle && <div className="text-[10px] opacity-75">{n.subtitle}</div>}
+            <div className="text-left space-y-1">
+              <div className="text-[10px] font-semibold uppercase tracking-wider opacity-80">Entity</div>
+              <div className="font-semibold text-sm">{n.label}</div>
+              {n.subtitle && <div className="text-[11px] opacity-80">{n.subtitle}</div>}
             </div>
           ),
         },
         style: {
           background: style.bg,
           color: style.text,
-          border: `1.5px solid ${style.border}`,
-          borderRadius: "10px",
-          padding: "10px 14px",
-          width: 180,
-          opacity: focusedNodeId && !neighborIds.has(n.id) ? 0.35 : 1,
+          border: `2px solid ${style.border}`,
+          borderRadius: "12px",
+          padding: "12px 14px",
+          width: 195,
+          opacity: focusedNodeId && !neighborIds.has(n.id) ? 0.25 : 1,
         },
       });
     });
 
-    memoryNodes.forEach((n, i) => {
-      const col = i % 2;
-      const row = Math.floor(i / 2);
-      const style = getNodeColors(n, n.id === focusedNodeId, isDark);
-      positioned.push({
-        id: n.id,
-        position: { x: 310 + col * 270, y: 40 + row * 125 },
-        data: {
-          label: (
-            <div className="text-left space-y-0.5">
-              <div className="flex items-center justify-between gap-2 text-[10px] opacity-80">
-                <span>{n.status || "MEMORY"}</span>
-                {n.confidence !== null && n.confidence !== undefined && (
-                  <span className="font-mono">{Math.round(n.confidence * 100)}%</span>
-                )}
+    const renderMemoryLayer = (list: GraphNodeOut[], xPos: number, gapY: number) => {
+      const startY = list.length <= 2 ? Math.max(60, (canvasHeight - list.length * gapY) / 2) : 40;
+      list.forEach((n, i) => {
+        const style = getNodeColors(n, n.id === focusedNodeId, isDark);
+        positioned.push({
+          id: n.id,
+          position: { x: xPos, y: startY + i * gapY },
+          data: {
+            label: (
+              <div className="text-left space-y-1">
+                <div className="flex items-center justify-between gap-2 text-[10px] font-semibold opacity-90">
+                  <span>{n.status || "MEMORY"}</span>
+                  {n.confidence !== null && n.confidence !== undefined && (
+                    <span className="font-mono">{Math.round(n.confidence * 100)}%</span>
+                  )}
+                </div>
+                <div className="font-semibold text-xs leading-snug">{n.label}</div>
+                {n.subtitle && <div className="font-mono text-[11px] opacity-80">{n.subtitle}</div>}
               </div>
-              <div className="font-semibold text-xs leading-snug">{n.label}</div>
-              {n.subtitle && <div className="font-mono text-[10px] opacity-75">{n.subtitle}</div>}
-            </div>
-          ),
-        },
-        style: {
-          background: style.bg,
-          color: style.text,
-          border: `1.5px solid ${style.border}`,
-          borderRadius: "10px",
-          padding: "9px 12px",
-          width: 235,
-          opacity: focusedNodeId && !neighborIds.has(n.id) ? 0.35 : 1,
-        },
+            ),
+          },
+          style: {
+            background: style.bg,
+            color: style.text,
+            border: `2px solid ${style.border}`,
+            borderRadius: "12px",
+            padding: "10px 14px",
+            width: 260,
+            opacity: focusedNodeId && !neighborIds.has(n.id) ? 0.25 : 1,
+          },
+        });
       });
-    });
+    };
 
+    const hasThreeMemCols =
+      upstreamOrHistorical.length > 0 && activeDefaultOrDb.length > 0 && downstreamOrConflict.length > 0;
+    if (hasThreeMemCols) {
+      renderMemoryLayer(upstreamOrHistorical, 290, 138);
+      renderMemoryLayer(activeDefaultOrDb, 610, 145);
+      renderMemoryLayer(downstreamOrConflict, 930, 138);
+    } else {
+      const col1 = upstreamOrHistorical.length > 0 ? upstreamOrHistorical : activeDefaultOrDb;
+      const col2 =
+        upstreamOrHistorical.length > 0 ? [...activeDefaultOrDb, ...downstreamOrConflict] : downstreamOrConflict;
+      renderMemoryLayer(col1, 300, 140);
+      if (col2.length > 0) renderMemoryLayer(col2, 640, 140);
+    }
+
+    const sourceX = hasThreeMemCols ? 1260 : 980;
     sourceNodes.forEach((n, i) => {
       const style = getNodeColors(n, n.id === focusedNodeId, isDark);
       positioned.push({
         id: n.id,
-        position: { x: 890, y: 50 + i * 110 },
+        position: { x: sourceX, y: 40 + i * 112 },
         data: {
           label: (
             <div className="text-left space-y-0.5">
-              <div className="text-[10px] uppercase tracking-wider opacity-75">Source</div>
+              <div className="text-[10px] font-semibold uppercase tracking-wider opacity-80">Source</div>
               <div className="font-semibold text-xs truncate">{n.label}</div>
-              {n.subtitle && <div className="text-[10px] opacity-75">{n.subtitle}</div>}
+              {n.subtitle && <div className="text-[11px] opacity-80">{n.subtitle}</div>}
             </div>
           ),
         },
         style: {
           background: style.bg,
           color: style.text,
-          border: `1.5px solid ${style.border}`,
+          border: `1.75px solid ${style.border}`,
           borderRadius: "10px",
-          padding: "8px 12px",
-          width: 190,
-          opacity: focusedNodeId && !neighborIds.has(n.id) ? 0.35 : 1,
+          padding: "9px 12px",
+          width: 210,
+          opacity: focusedNodeId && !neighborIds.has(n.id) ? 0.25 : 1,
         },
       });
     });
@@ -218,25 +262,31 @@ export function MemoryFlowGraph({
       const color = edgeColors[e.relation_type] || "#71717a";
       const highlighted =
         !focusedNodeId || e.source === focusedNodeId || e.target === focusedNodeId;
+      const showLabel =
+        Boolean(focusedNodeId && highlighted) || e.relation_type !== "HAS_FACT";
       return {
         id: e.id,
         source: e.source,
         target: e.target,
-        label: e.relation_type,
+        type: "smoothstep",
+        label: showLabel ? e.relation_type : undefined,
         animated: e.relation_type === "CONFLICTS_WITH",
         style: {
           stroke: color,
-          strokeWidth: highlighted ? 1.75 : 1,
-          opacity: highlighted ? 0.95 : 0.2,
+          strokeWidth: highlighted ? 2 : 1,
+          opacity: highlighted ? 0.92 : 0.16,
         },
         labelStyle: {
-          fill: isDark ? "#d4d4d8" : "#334155",
+          fill: isDark ? "#e4e4e7" : "#1e293b",
           fontSize: 10,
+          fontWeight: 600,
           fontFamily: "JetBrains Mono, monospace",
         },
+        labelBgPadding: [4, 2],
+        labelBgBorderRadius: 4,
         labelBgStyle: {
           fill: isDark ? "#09090b" : "#ffffff",
-          fillOpacity: 0.9,
+          fillOpacity: 0.92,
         },
         markerEnd: {
           type: MarkerType.ArrowClosed,
@@ -255,7 +305,7 @@ export function MemoryFlowGraph({
 
   return (
     <div
-      className={`h-[540px] w-full rounded-xl overflow-hidden border ${
+      className={`h-[600px] w-full rounded-xl overflow-hidden border ${
         isDark ? "border-zinc-800 bg-zinc-950" : "border-slate-200 bg-slate-50"
       }`}
     >
@@ -263,27 +313,34 @@ export function MemoryFlowGraph({
         nodes={flowNodes}
         edges={flowEdges}
         fitView
+        fitViewOptions={{ padding: 0.18 }}
+        minZoom={0.35}
+        maxZoom={1.6}
         onNodeClick={(_event, node) => {
           const found = nodeLookup.get(node.id);
           if (found) onSelectNode(found);
         }}
       >
-        <Background color={isDark ? "#27272a" : "#cbd5e1"} gap={18} />
-        <Controls />
+        <Background color={isDark ? "#27272a" : "#cbd5e1"} gap={20} />
+        <Controls position="top-left" />
         <MiniMap
+          position="bottom-left"
+          pannable
+          zoomable
           nodeColor={(n) => {
             const raw = nodeLookup.get(n.id);
             if (!raw) return isDark ? "#52525b" : "#94a3b8";
             return getNodeColors(raw, false, isDark).border;
           }}
-          maskColor={isDark ? "rgba(9, 9, 11, 0.75)" : "rgba(241, 245, 249, 0.78)"}
+          maskColor={isDark ? "rgba(9, 9, 11, 0.72)" : "rgba(241, 245, 249, 0.75)"}
           style={{
+            width: 140,
+            height: 92,
             backgroundColor: isDark ? "#18181b" : "#ffffff",
-            border: isDark ? "1px solid #27272a" : "1px solid #cbd5e1",
+            border: isDark ? "1px solid #3f3f46" : "1px solid #cbd5e1",
           }}
         />
       </ReactFlow>
     </div>
   );
 }
-

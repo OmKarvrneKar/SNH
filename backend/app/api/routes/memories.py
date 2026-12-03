@@ -3,12 +3,12 @@
 from datetime import datetime
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from sqlalchemy.orm import Session, joinedload
 
 from app.api.serializers import serialize_conflict, serialize_memory, serialize_relationship
 from app.core.enums import MemoryStatus, VerificationStatus
-from app.core.security import enforce_llm_rate_limit
+from app.core.security import enforce_llm_rate_limit, sanitize_public_ingest_payload
 from app.database.session import get_db
 from app.models.memory import ConflictRecord, Entity, Memory, MemoryProvenance, MemoryRelationship
 from app.schemas.insights import MemoryDetailOut
@@ -29,12 +29,17 @@ def get_ingestion_service() -> IngestionService:
 @router.post("/ingest", response_model=IngestResponse, dependencies=[Depends(enforce_llm_rate_limit)])
 def ingest_memory(
     payload: IngestRequest,
+    x_admin_key: Optional[str] = Header(default=None, alias="X-Admin-Key"),
     db: Session = Depends(get_db),
     service: IngestionService = Depends(get_ingestion_service),
 ) -> IngestResponse:
     """Extract facts, evaluate conflicts against existing memory, and persist atomically."""
+    sanitized_payload, security_note = sanitize_public_ingest_payload(payload, x_admin_key=x_admin_key)
     try:
-        return service.ingest(db=db, request=payload)
+        resp = service.ingest(db=db, request=sanitized_payload)
+        if security_note:
+            resp.notes.append(security_note)
+        return resp
     except ExtractionError as exc:
         raise HTTPException(status_code=502, detail=f"Fact extraction failed: {exc}") from exc
 

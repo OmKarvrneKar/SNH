@@ -250,10 +250,42 @@ def test_public_deployment_security_guards(tmp_path, monkeypatch):
             assert client.post("/api/v1/query", json={"question": "What does Atlas use?"}).status_code == 200
             limited = client.post("/api/v1/query", json={"question": "What does Atlas use?"})
             assert limited.status_code == 429
+
+            # Public demo mode blocks shared DB writes (403) while /health reports safe capability booleans
+            monkeypatch.setenv("ADMIN_API_KEY", "")
+            monkeypatch.setenv("ALLOW_DESTRUCTIVE_DEMO_ROUTES", "false")
+            monkeypatch.setenv("PUBLIC_DEMO_MODE", "true")
+            monkeypatch.setenv("TRUST_UNAUTHENTICATED_SOURCE_TYPES", "false")
+            monkeypatch.setenv("LLM_RATE_LIMIT_PER_MINUTE", "20")
+            get_settings.cache_clear()
+            reset_rate_limiter()
+
+            h = client.get("/api/v1/health").json()
+            assert h["public_demo_mode"] is True
+            assert h["destructive_routes_enabled"] is False
+            assert h["mutations_enabled"] is False
+            assert h["unauthenticated_source_trust_capped"] is True
+            assert client.post("/api/v1/memories/ingest", json={"text": "Atlas uses Go.", "source_type": "official_doc"}).status_code == 403
+            assert client.post("/api/v1/conflicts/fake-id/resolve", json={"action": "REJECT_INCOMING", "explanation": "test"}).status_code == 403
+
+            # Unauthenticated source-type elevation is downgraded when trust_unauthenticated_source_types=false
+            monkeypatch.setenv("PUBLIC_DEMO_MODE", "false")
+            monkeypatch.setenv("TRUST_UNAUTHENTICATED_SOURCE_TYPES", "false")
+            get_settings.cache_clear()
+            ing = client.post(
+                "/api/v1/memories/ingest",
+                json={"text": "Project Phoenix uses Starlette.", "source_type": "official_doc", "source_name": "unauth_form"},
+            )
+            assert ing.status_code == 200
+            ing_body = ing.json()
+            assert any("downgraded" in n.lower() for n in ing_body["notes"])
+            assert ing_body["decisions"][0]["explanation"]["confidence_components"]["source_type"] == "user_statement"
     finally:
         reset_rate_limiter()
         monkeypatch.delenv("ALLOW_DESTRUCTIVE_DEMO_ROUTES", raising=False)
         monkeypatch.delenv("ADMIN_API_KEY", raising=False)
+        monkeypatch.delenv("PUBLIC_DEMO_MODE", raising=False)
+        monkeypatch.delenv("TRUST_UNAUTHENTICATED_SOURCE_TYPES", raising=False)
         monkeypatch.delenv("LLM_RATE_LIMIT_PER_MINUTE", raising=False)
         get_settings.cache_clear()
         engine.dispose()

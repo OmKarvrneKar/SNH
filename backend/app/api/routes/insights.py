@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session, joinedload
 from app.api.routes.memories import get_ingestion_service
 from app.api.serializers import serialize_memory
 from app.core.enums import MemoryStatus, RelationType, ResolutionState
-from app.core.security import enforce_llm_rate_limit, require_destructive_guard
+from app.core.security import enforce_llm_rate_limit, require_destructive_guard, require_mutation_guard
 from app.database.session import get_db
 from app.models.memory import (
     ConflictRecord,
@@ -50,6 +50,10 @@ REPO_ROOT = Path(__file__).resolve().parents[4]
 EVAL_DIR = REPO_ROOT / "evaluation"
 LATEST_EVAL_PATH = EVAL_DIR / "results" / "milestone3_eval_latest.json"
 LATEST_ADVANCED_EVAL_PATH = EVAL_DIR / "results" / "advanced_eval_latest.json"
+FRESH_EVAL_FALLBACK_PATH = EVAL_DIR / "results" / "fresh_untouched_eval_fallback.json"
+FRESH_EVAL_GEMINI_PATH = EVAL_DIR / "results" / "fresh_untouched_eval_gemini.json"
+POST_FIX_FALLBACK_PATH = EVAL_DIR / "results" / "post_fix_fresh_regression_fallback.json"
+POST_FIX_GEMINI_PATH = EVAL_DIR / "results" / "post_fix_fresh_regression_gemini.json"
 
 
 def _build_dashboard_summary(db: Session) -> DashboardSummaryOut:
@@ -315,11 +319,41 @@ def _import_eval_runner():
     return run_retrieval_evaluation
 
 
+def _load_disk_eval_with_meta(path: Path, extra_meta: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    data = json.loads(path.read_text(encoding="utf-8"))
+    mtime_iso = datetime.fromtimestamp(path.stat().st_mtime, tz=timezone.utc).isoformat()
+    payload: Dict[str, Any] = {
+        "created_at": data.get("created_at") or mtime_iso,
+        **data,
+    }
+    if extra_meta:
+        payload.update(extra_meta)
+    return payload
+
+
 @router.get("/evaluations/latest")
 def get_latest_evaluation(db: Session = Depends(get_db)) -> Dict[str, Any]:
-    """Return the latest stored evaluation run from DB or saved report JSON."""
+    """Return the latest stored evaluation run (preferring newer disk artifact when DB row is older)."""
     latest_row = db.query(EvaluationRun).order_by(EvaluationRun.created_at.desc()).first()
+    disk_data = (
+        _load_disk_eval_with_meta(
+            LATEST_EVAL_PATH,
+            {
+                "run_name": "milestone3_retrieval_eval",
+                "provider_name": "sentence_transformers",
+                "evaluation_kind": "development_benchmark",
+            },
+        )
+        if LATEST_EVAL_PATH.exists()
+        else None
+    )
+
     if latest_row is not None:
+        row_dt = ensure_utc(latest_row.created_at)
+        if disk_data is not None:
+            disk_dt = datetime.fromisoformat(str(disk_data["created_at"]).replace("Z", "+00:00"))
+            if row_dt is None or disk_dt > row_dt:
+                return disk_data
         return {
             "id": latest_row.id,
             "run_name": latest_row.run_name,
@@ -330,8 +364,8 @@ def get_latest_evaluation(db: Session = Depends(get_db)) -> Dict[str, Any]:
             "results": latest_row.results_json,
         }
 
-    if LATEST_EVAL_PATH.exists():
-        return json.loads(LATEST_EVAL_PATH.read_text(encoding="utf-8"))
+    if disk_data is not None:
+        return disk_data
 
     raise HTTPException(
         status_code=404,
@@ -384,14 +418,31 @@ def _import_advanced_eval_runner():
 
 @router.get("/evaluations/advanced/latest")
 def get_latest_advanced_evaluation(db: Session = Depends(get_db)) -> Dict[str, Any]:
-    """Return the latest 72-case held-out MemoryMesh vs Vector RAG evaluation report."""
+    """Return the latest 72-case MemoryMesh vs Vector RAG regression report."""
     latest_row = (
         db.query(EvaluationRun)
         .filter(EvaluationRun.run_name == "snh_advanced_heldout_eval")
         .order_by(EvaluationRun.created_at.desc())
         .first()
     )
+    disk_data = (
+        _load_disk_eval_with_meta(
+            LATEST_ADVANCED_EVAL_PATH,
+            {
+                "run_name": "snh_advanced_regression_eval",
+                "evaluation_kind": "advanced_regression_benchmark",
+            },
+        )
+        if LATEST_ADVANCED_EVAL_PATH.exists()
+        else None
+    )
+
     if latest_row is not None:
+        row_dt = ensure_utc(latest_row.created_at)
+        if disk_data is not None:
+            disk_dt = datetime.fromisoformat(str(disk_data["created_at"]).replace("Z", "+00:00"))
+            if row_dt is None or disk_dt > row_dt:
+                return disk_data
         return {
             "id": latest_row.id,
             "run_name": latest_row.run_name,
@@ -402,13 +453,53 @@ def get_latest_advanced_evaluation(db: Session = Depends(get_db)) -> Dict[str, A
             "results": latest_row.results_json,
         }
 
-    if LATEST_ADVANCED_EVAL_PATH.exists():
-        return json.loads(LATEST_ADVANCED_EVAL_PATH.read_text(encoding="utf-8"))
+    if disk_data is not None:
+        return disk_data
 
     raise HTTPException(
         status_code=404,
         detail="No advanced evaluation report found yet. Trigger POST /api/v1/evaluations/advanced/run first.",
     )
+
+
+@router.get("/evaluations/fresh/latest")
+def get_original_fresh_evaluation() -> Dict[str, Any]:
+    """Return preserved original 28-case untouched benchmark + separate post-fix regression reference."""
+    if not FRESH_EVAL_FALLBACK_PATH.exists():
+        raise HTTPException(status_code=404, detail="Original 28-case fresh evaluation artifact not found.")
+    payload = _load_disk_eval_with_meta(
+        FRESH_EVAL_FALLBACK_PATH,
+        {
+            "evaluation_kind": "original_untouched",
+            "run_label": "Original Untouched 28-Case Benchmark (Fallback + all-MiniLM-L6-v2)",
+        },
+    )
+    if POST_FIX_FALLBACK_PATH.exists():
+        payload["post_fix_regression"] = _load_disk_eval_with_meta(
+            POST_FIX_FALLBACK_PATH,
+            {"evaluation_kind": "post_fix_regression"},
+        )
+    return payload
+
+
+@router.get("/evaluations/fresh-gemini/latest")
+def get_original_fresh_gemini_evaluation() -> Dict[str, Any]:
+    """Return preserved original 9-case untouched live Gemini comparison + separate post-fix regression reference."""
+    if not FRESH_EVAL_GEMINI_PATH.exists():
+        raise HTTPException(status_code=404, detail="Original 9-case live Gemini evaluation artifact not found.")
+    payload = _load_disk_eval_with_meta(
+        FRESH_EVAL_GEMINI_PATH,
+        {
+            "evaluation_kind": "original_untouched",
+            "run_label": "Original Untouched 9-Case Live Gemini Comparison (gemini-2.5-flash + all-MiniLM-L6-v2)",
+        },
+    )
+    if POST_FIX_GEMINI_PATH.exists():
+        payload["post_fix_regression"] = _load_disk_eval_with_meta(
+            POST_FIX_GEMINI_PATH,
+            {"evaluation_kind": "post_fix_regression"},
+        )
+    return payload
 
 
 @router.post(
@@ -477,7 +568,8 @@ def load_project_atlas_demo(
     db: Session = Depends(get_db),
     service: IngestionService = Depends(get_ingestion_service),
 ) -> DemoLoadResponse:
-    """Ingest the Project Atlas demo dataset through the real pipeline (optionally preserving existing data)."""
+    """Ingest the synthetic Project Atlas demonstration dataset through the real pipeline."""
+    require_mutation_guard(x_admin_key=x_admin_key)
     if not preserve_existing:
         require_destructive_guard(x_admin_key=x_admin_key)
         _clear_memory_tables(db)
@@ -488,6 +580,9 @@ def load_project_atlas_demo(
         ("On November 28, 2026, Project Atlas migrated from Flask to FastAPI.", "commit", "commit_20261128"),
         ("The Atlas admin service uses Django.", "user_statement", "eng_standup"),
         ("I think Project Atlas now uses Node.js, but I'm not sure.", "chat", "slack_random"),
+        # Genuine same-entity, same-attribute, same-context overlapping-time framework contradiction
+        ("The Atlas billing service uses Sanic.", "architecture_decision", "billing_adr_01"),
+        ("The Atlas billing service uses Tornado.", "official_doc", "billing_spec_02"),
     ]
 
     ingest_results = []
@@ -498,6 +593,7 @@ def load_project_atlas_demo(
                 text=text,
                 source_type=source_type,  # type: ignore[arg-type]
                 source_name=source_name,
+                source_reference="synthetic_demo_dataset",
                 reported_at=DEMO_REFERENCE_DATE,
                 reference_date=DEMO_REFERENCE_DATE,
             ),
@@ -573,12 +669,21 @@ def _build_impact_response(
 
     affected_out: List[ImpactAffectedMemoryOut] = []
     for hit in hits:
-        reason = hit.reason_for_review
-        if preview_proposed_value is not None and not hit.open_conflict_id:
-            reason = (
-                f"Preview: changing {target_mem.attribute} from '{target_mem.value}' to '{preview_proposed_value}' "
-                f"would flag '{hit.memory.value}' as NEEDS_REVIEW via {' -> '.join(hit.dependency_path)}."
+        if preview_proposed_value is not None:
+            prior_note = (
+                " (currently also flagged NEEDS_REVIEW from an earlier upstream change)"
+                if hit.memory.status == MemoryStatus.NEEDS_REVIEW
+                else ""
             )
+            reason = (
+                f"Hypothetical preview (non-mutating): changing {target_mem.attribute} from '{target_mem.value}' "
+                f"to '{preview_proposed_value}' would place '{hit.memory.value}' into NEEDS_REVIEW "
+                f"via {' -> '.join(hit.dependency_path)}{prior_note}."
+            )
+            open_conflict_ref = None
+        else:
+            reason = hit.reason_for_review
+            open_conflict_ref = hit.open_conflict_id
         affected_out.append(
             ImpactAffectedMemoryOut(
                 memory=serialize_memory(hit.memory),
@@ -587,7 +692,7 @@ def _build_impact_response(
                 dependency_path=hit.dependency_path,
                 dependency_certainty=hit.dependency_certainty,
                 reason_for_review=reason,
-                open_conflict_id=hit.open_conflict_id,
+                open_conflict_id=open_conflict_ref,
             )
         )
 

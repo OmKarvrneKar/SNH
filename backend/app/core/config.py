@@ -65,6 +65,8 @@ class Settings(BaseSettings):
     # Public-deployment safety controls (defaults preserve smooth local dev & test UX)
     admin_api_key: str = ""
     allow_destructive_demo_routes: bool = True
+    public_demo_mode: bool = False
+    trust_unauthenticated_source_types: bool = True
     llm_rate_limit_per_minute: int = Field(default=60, ge=0)
 
     model_config = SettingsConfigDict(

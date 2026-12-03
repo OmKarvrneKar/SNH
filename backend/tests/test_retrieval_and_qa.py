@@ -453,3 +453,48 @@ def test_historical_before_date_vs_exact_as_of_and_previous_value(tmp_path):
 
     engine.dispose()
 
+
+def test_citation_integrity_and_unbacked_uuid_stripping(tmp_path):
+    """Every [uuid] cited in the answer exists in returned evidence, including coexisting context memories, and fake UUIDs are stripped."""
+    import re
+    engine, Session, _, qa = _setup_atlas_db(tmp_path, embedding_backend="hash")
+    with Session() as db:
+        # Simulate Gemini returning a response that cites BOTH primary FastAPI and coexisting Django + a bogus non-existent UUID
+        atlas_mems = qa._retriever.retrieve(
+            db,
+            QueryRequest(question="What framework does Project Atlas currently use?", reference_date=FIXED_REF),
+            qa._parser.interpret(QueryRequest(question="What framework does Project Atlas currently use?", reference_date=FIXED_REF), db),
+        )
+        fastapi_id = atlas_mems.primary_memories[0].memory_id
+        django_id = atlas_mems.other_context_memories[0].memory_id
+        fake_uuid = "11111111-2222-3333-4444-555555555555"
+
+        class MockCitedModels:
+            def generate_content(self, **_kwargs):
+                return SimpleNamespace(
+                    text=(
+                        f'{{"answer": "Project Atlas uses FastAPI [{fastapi_id}], admin service uses Django [{django_id}], '
+                        f'and bogus [{fake_uuid}].", "reasoning_summary": "Grounded test"}}'
+                    )
+                )
+
+        gemini_cfg = Settings(llm_provider="gemini", gemini_api_key="fake", embedding_backend="hash")
+        gemini_qa = GroundedQAService(
+            parser=QueryUnderstandingService(),
+            retriever=HybridRetriever(embedder=Embedder(backend="hash"), settings=gemini_cfg),
+            settings=gemini_cfg,
+            gemini_client=SimpleNamespace(models=MockCitedModels()),
+        )
+        resp = gemini_qa.answer_question(
+            db,
+            QueryRequest(question="What framework does Project Atlas currently use?", reference_date=FIXED_REF),
+        )
+        returned_ids = {e.memory_id for e in resp.evidence}
+        cited_ids = re.findall(r"\[([0-9a-f-]{36})\]", resp.answer, re.I)
+        assert fastapi_id in returned_ids and fastapi_id in cited_ids
+        assert django_id in returned_ids and django_id in cited_ids
+        assert fake_uuid not in resp.answer
+        assert set(cited_ids).issubset(returned_ids)
+
+    engine.dispose()
+

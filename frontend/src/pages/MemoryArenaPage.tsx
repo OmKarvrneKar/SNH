@@ -1,8 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   AlertTriangle,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Clock,
   GitCompare,
   Layers,
@@ -84,6 +86,8 @@ export function MemoryArenaPage() {
     "sentence_transformers"
   );
   const [result, setResult] = useState<ArenaCompareResponse | null>(null);
+  const [statementsExpanded, setStatementsExpanded] = useState(true);
+  const resultsRef = useRef<HTMLDivElement>(null);
 
   const presets = presetsQuery.data ?? [];
 
@@ -93,6 +97,7 @@ export function MemoryArenaPage() {
     setQuestion(preset.question);
     setReferenceDate(preset.reference_date);
     setGroundTruth(preset.ground_truth);
+    setStatementsExpanded(true);
   };
 
   useEffect(() => {
@@ -111,7 +116,13 @@ export function MemoryArenaPage() {
         embedding_backend: embeddingBackend,
         ground_truth: groundTruth,
       }),
-    onSuccess: (data) => setResult(data),
+    onSuccess: (data) => {
+      setResult(data);
+      setStatementsExpanded(false);
+      setTimeout(() => {
+        resultsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+      }, 60);
+    },
   });
 
   const updateStatement = (idx: number, patch: Partial<ArenaStatementInput>) => {
@@ -213,97 +224,130 @@ export function MemoryArenaPage() {
         </div>
       )}
 
-      {/* Scenario Inputs */}
+      {/* Scenario Inputs (Collapsible after run so results remain primary focus) */}
       <div className="p-4 rounded-xl bg-zinc-900/60 border border-zinc-800 space-y-4">
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="text-sm font-semibold text-zinc-100">
-            Incoming Statements (Ordered Identically for Both Systems)
-          </h2>
-          <button
-            type="button"
-            onClick={addStatement}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            Add Statement
-          </button>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="space-y-0.5">
+            <h2 className="text-sm font-semibold text-zinc-100">
+              Scenario Setup · {statements.length} Identical Statements
+            </h2>
+            {!statementsExpanded && (
+              <p className="text-xs text-zinc-300 truncate max-w-2xl">
+                Question: <span className="font-medium text-indigo-200">{question}</span>
+              </p>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            {statementsExpanded && (
+              <button
+                type="button"
+                onClick={addStatement}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Add Statement
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setStatementsExpanded((v) => !v)}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700"
+            >
+              {statementsExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+              {statementsExpanded ? "Collapse Inputs" : `Edit Statements (${statements.length})`}
+            </button>
+          </div>
         </div>
 
-        <div className="space-y-2">
-          {statements.map((stmt, idx) => (
-            <div
-              key={idx}
-              className="grid grid-cols-1 lg:grid-cols-12 gap-2 items-center p-2.5 rounded-lg bg-zinc-950/70 border border-zinc-800 text-xs"
-            >
-              <span className="lg:col-span-1 font-mono text-zinc-500 text-center">#{idx + 1}</span>
-              <input
-                type="text"
-                value={stmt.text}
-                onChange={(e) => updateStatement(idx, { text: e.target.value })}
-                placeholder="Enter factual or conflicting statement..."
-                className="lg:col-span-6 px-2.5 py-1.5 rounded bg-zinc-900 border border-zinc-800 text-zinc-100"
-              />
-              <select
-                value={stmt.source_type}
-                onChange={(e) => updateStatement(idx, { source_type: e.target.value as SourceType })}
-                className="lg:col-span-3 px-2 py-1.5 rounded bg-zinc-900 border border-zinc-800 text-zinc-200"
-              >
-                <option value="official_doc">official_doc</option>
-                <option value="architecture_decision">architecture_decision</option>
-                <option value="commit">commit</option>
-                <option value="ticket">ticket</option>
-                <option value="user_statement">user_statement</option>
-                <option value="chat">chat</option>
-                <option value="manual">manual</option>
-                <option value="unverified_rumor">unverified_rumor</option>
-              </select>
-              <div className="lg:col-span-2 flex items-center gap-1.5">
+        {statementsExpanded && (
+          <>
+            <div className="space-y-2">
+              {statements.map((stmt, idx) => (
+                <div
+                  key={idx}
+                  className="grid grid-cols-1 lg:grid-cols-12 gap-2 items-center p-2.5 rounded-lg bg-zinc-950/70 border border-zinc-800 text-xs"
+                >
+                  <span className="lg:col-span-1 font-mono text-zinc-400 text-center">#{idx + 1}</span>
+                  <input
+                    type="text"
+                    value={stmt.text}
+                    onChange={(e) => updateStatement(idx, { text: e.target.value })}
+                    placeholder="Enter factual or conflicting statement..."
+                    className="lg:col-span-6 px-2.5 py-1.5 rounded bg-zinc-900 border border-zinc-800 text-zinc-100"
+                  />
+                  <select
+                    value={stmt.source_type}
+                    onChange={(e) => updateStatement(idx, { source_type: e.target.value as SourceType })}
+                    className="lg:col-span-3 px-2 py-1.5 rounded bg-zinc-900 border border-zinc-800 text-zinc-200"
+                  >
+                    <option value="official_doc">official_doc</option>
+                    <option value="architecture_decision">architecture_decision</option>
+                    <option value="commit">commit</option>
+                    <option value="ticket">ticket</option>
+                    <option value="user_statement">user_statement</option>
+                    <option value="chat">chat</option>
+                    <option value="manual">manual</option>
+                    <option value="unverified_rumor">unverified_rumor</option>
+                  </select>
+                  <div className="lg:col-span-2 flex items-center gap-1.5">
+                    <input
+                      type="text"
+                      value={stmt.source_name}
+                      onChange={(e) => updateStatement(idx, { source_name: e.target.value })}
+                      className="w-full px-2 py-1.5 rounded bg-zinc-900 border border-zinc-800 text-zinc-300 font-mono"
+                      placeholder="source_name"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => removeStatement(idx)}
+                      disabled={statements.length <= 1}
+                      className="p-1.5 text-zinc-400 hover:text-rose-400 disabled:opacity-30"
+                      title="Remove statement"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 text-xs pt-1">
+              <div className="lg:col-span-9">
+                <label className="block text-zinc-300 mb-1">User Question</label>
                 <input
                   type="text"
-                  value={stmt.source_name}
-                  onChange={(e) => updateStatement(idx, { source_name: e.target.value })}
-                  className="w-full px-2 py-1.5 rounded bg-zinc-900 border border-zinc-800 text-zinc-300 font-mono"
-                  placeholder="source_name"
+                  value={question}
+                  onChange={(e) => {
+                    setQuestion(e.target.value);
+                    setSelectedPresetId("custom");
+                    setGroundTruth(null);
+                  }}
+                  className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 text-sm text-zinc-100"
                 />
-                <button
-                  type="button"
-                  onClick={() => removeStatement(idx)}
-                  disabled={statements.length <= 1}
-                  className="p-1.5 text-zinc-500 hover:text-rose-400 disabled:opacity-30"
-                  title="Remove statement"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
+              </div>
+              <div className="lg:col-span-3">
+                <label className="block text-zinc-300 mb-1">Reference Timestamp (UTC)</label>
+                <input
+                  type="text"
+                  value={referenceDate}
+                  onChange={(e) => setReferenceDate(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 font-mono text-zinc-200"
+                />
               </div>
             </div>
-          ))}
-        </div>
-
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 text-xs pt-1">
-          <div className="lg:col-span-9">
-            <label className="block text-zinc-400 mb-1">User Question</label>
-            <input
-              type="text"
-              value={question}
-              onChange={(e) => {
-                setQuestion(e.target.value);
-                setSelectedPresetId("custom");
-                setGroundTruth(null);
-              }}
-              className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 text-sm text-zinc-100"
-            />
-          </div>
-          <div className="lg:col-span-3">
-            <label className="block text-zinc-400 mb-1">Reference Timestamp (UTC)</label>
-            <input
-              type="text"
-              value={referenceDate}
-              onChange={(e) => setReferenceDate(e.target.value)}
-              className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 font-mono text-zinc-200"
-            />
-          </div>
-        </div>
+          </>
+        )}
       </div>
+
+      {compareMutation.isPending && (
+        <div className="p-4 rounded-xl border border-indigo-500/40 bg-indigo-500/10 flex items-center gap-3 text-xs text-indigo-200">
+          <RefreshCw className="w-4 h-4 animate-spin shrink-0" />
+          <span>
+            Running identical chronological ingestion and retrieval across Conventional Vector RAG and MemoryMesh
+            (isolated ephemeral DB, <span className="font-mono">{embeddingBackend}</span>)...
+          </span>
+        </div>
+      )}
 
       {compareMutation.isError && (
         <div className="p-4 rounded-lg border border-rose-500/30 bg-rose-500/10 text-rose-200 text-xs">
@@ -314,30 +358,36 @@ export function MemoryArenaPage() {
 
       {/* Results Side-by-Side */}
       {result && (
-        <div className="space-y-5">
-          {/* Fairness & Latency Summary Bar */}
+        <div ref={resultsRef} className="space-y-5 scroll-mt-4">
+          {/* Fairness & Ground-Truth Reference Bar */}
           <div className="p-4 rounded-xl bg-zinc-900/70 border border-zinc-800 space-y-2 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2 font-semibold text-zinc-100">
                 <GitCompare className="w-4 h-4 text-indigo-400" />
-                Comparison Results ({result.statements_count} statements · top-{result.top_k} · {result.embedding_model})
+                Observed Comparison Outcomes ({result.statements_count} statements · top-{result.top_k} · {result.embedding_model})
               </div>
-              <div className="flex flex-wrap items-center gap-4 font-mono text-[11px] text-zinc-300">
+              <div className="flex flex-wrap items-center gap-4 font-mono text-[11px] text-zinc-200">
                 <span className="inline-flex items-center gap-1">
                   <Clock className="w-3.5 h-3.5 text-zinc-400" />
-                  Vector RAG: {result.baseline_rag.total_latency_ms} ms
+                  Vector RAG Total: {result.baseline_rag.total_latency_ms} ms
                 </span>
                 <span className="inline-flex items-center gap-1 text-indigo-300">
                   <Clock className="w-3.5 h-3.5" />
-                  MemoryMesh: {result.memory_mesh.total_latency_ms} ms
+                  MemoryMesh Total: {result.memory_mesh.total_latency_ms} ms
                 </span>
               </div>
             </div>
-            <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-zinc-400">
+            <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-zinc-300">
               {result.fairness_notes.map((n, i) => (
                 <span key={i}>• {n}</span>
               ))}
             </div>
+            {groundTruth?.notes && (
+              <div className="pt-2 border-t border-zinc-800/80 text-xs text-sky-200">
+                <span className="font-semibold text-sky-300">Expected Ground Truth Reference: </span>
+                {groundTruth.notes}
+              </div>
+            )}
           </div>
 
           {/* Side-by-Side System Columns */}
@@ -354,24 +404,24 @@ export function MemoryArenaPage() {
                   </h2>
                 </div>
                 <div className="flex items-center gap-2">
-                  <span className="px-2 py-0.5 rounded bg-zinc-800 text-zinc-300 font-mono text-[11px]">
+                  <span className="px-2 py-0.5 rounded bg-zinc-800 text-zinc-200 font-mono text-[11px]">
                     {result.baseline_rag.generation_mode}
                   </span>
                   <CorrectnessBadge result={result.baseline_rag.correctness} />
                 </div>
               </div>
 
-              <div className="p-3.5 rounded-lg bg-zinc-950/70 border border-zinc-800 space-y-1">
-                <div className="text-[11px] uppercase tracking-wider text-zinc-400 font-medium">
-                  Generated Answer
+              <div className="p-4 rounded-lg bg-zinc-950/75 border border-zinc-800 space-y-1.5">
+                <div className="text-[11px] uppercase tracking-wider text-zinc-400 font-semibold">
+                  Observed System Answer
                 </div>
-                <p className="text-sm text-zinc-100 leading-relaxed">{result.baseline_rag.answer}</p>
+                <p className="text-base text-zinc-100 leading-relaxed">{result.baseline_rag.answer}</p>
               </div>
 
               {result.baseline_rag.correctness.evaluated && (
-                <div className="p-3 rounded-lg bg-zinc-950/50 border border-zinc-800 text-[11px] font-mono space-y-1 text-zinc-400">
+                <div className="p-3 rounded-lg bg-zinc-950/50 border border-zinc-800 text-xs font-mono space-y-1 text-zinc-300">
                   <div>
-                    matched: [{result.baseline_rag.correctness.contains_matched.join(", ")}] · missing: [
+                    Criteria check · matched: [{result.baseline_rag.correctness.contains_matched.join(", ")}] · missing: [
                     {result.baseline_rag.correctness.contains_missing.join(", ")}]
                   </div>
                   {result.baseline_rag.correctness.forbidden_found.length > 0 && (
@@ -384,7 +434,7 @@ export function MemoryArenaPage() {
               )}
 
               <div className="space-y-2">
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-300">
                   Top-{result.baseline_rag.retrieved_chunks.length} Retrieved Chunks (Cosine Only)
                 </h3>
                 <div className="space-y-2">
@@ -394,7 +444,7 @@ export function MemoryArenaPage() {
                       className="p-3 rounded-lg bg-zinc-950/60 border border-zinc-800 text-xs space-y-1"
                     >
                       <div className="flex items-center justify-between gap-2 font-mono text-[11px]">
-                        <span className="text-zinc-300">
+                        <span className="text-zinc-200">
                           Chunk #{ch.chunk_index} · {ch.source_name} ({ch.source_type})
                         </span>
                         <span className="text-sky-300">sim={ch.similarity_score.toFixed(3)}</span>
@@ -405,9 +455,19 @@ export function MemoryArenaPage() {
                 </div>
               </div>
 
-              <div className="text-[11px] font-mono text-zinc-500 pt-1">
-                Latency: ingest={result.baseline_rag.ingest_latency_ms} ms · query=
-                {result.baseline_rag.query_latency_ms} ms · total={result.baseline_rag.total_latency_ms} ms
+              <div className="grid grid-cols-3 gap-2 pt-1 text-center font-mono text-xs">
+                <div className="p-2 rounded bg-zinc-950/70 border border-zinc-800">
+                  <div className="text-[10px] text-zinc-400">Ingest</div>
+                  <div className="text-zinc-200">{result.baseline_rag.ingest_latency_ms} ms</div>
+                </div>
+                <div className="p-2 rounded bg-zinc-950/70 border border-zinc-800">
+                  <div className="text-[10px] text-zinc-400">Retrieval + QA</div>
+                  <div className="text-zinc-200">{result.baseline_rag.query_latency_ms} ms</div>
+                </div>
+                <div className="p-2 rounded bg-zinc-950/70 border border-zinc-800">
+                  <div className="text-[10px] text-zinc-400">End-to-End Total</div>
+                  <div className="text-zinc-100 font-semibold">{result.baseline_rag.total_latency_ms} ms</div>
+                </div>
               </div>
             </section>
 
@@ -422,21 +482,36 @@ export function MemoryArenaPage() {
                 </div>
                 <div className="flex items-center gap-2">
                   <AnswerStatusBadge status={result.memory_mesh.qa_response.status} />
-                  <span className="px-2 py-0.5 rounded bg-zinc-800 text-zinc-300 font-mono text-[11px]">
+                  <span className="px-2 py-0.5 rounded bg-zinc-800 text-zinc-200 font-mono text-[11px]">
                     {result.memory_mesh.llm_provider_used}
                   </span>
                   <CorrectnessBadge result={result.memory_mesh.correctness} />
                 </div>
               </div>
 
-              <div className="p-3.5 rounded-lg bg-zinc-950/70 border border-zinc-800 space-y-1">
-                <div className="text-[11px] uppercase tracking-wider text-indigo-300 font-medium">
-                  Grounded Answer
+              <div className="p-4 rounded-lg bg-zinc-950/75 border border-zinc-800 space-y-1.5">
+                <div className="text-[11px] uppercase tracking-wider text-indigo-300 font-semibold">
+                  Observed Grounded Answer
                 </div>
-                <p className="text-sm text-zinc-100 leading-relaxed">
+                <p className="text-base text-zinc-100 leading-relaxed">
                   {result.memory_mesh.qa_response.answer}
                 </p>
               </div>
+
+              {result.memory_mesh.correctness.evaluated && (
+                <div className="p-3 rounded-lg bg-zinc-950/50 border border-zinc-800 text-xs font-mono space-y-1 text-zinc-300">
+                  <div>
+                    Criteria check · matched: [{result.memory_mesh.correctness.contains_matched.join(", ")}] · missing: [
+                    {result.memory_mesh.correctness.contains_missing.join(", ")}]
+                  </div>
+                  {result.memory_mesh.correctness.forbidden_found.length > 0 && (
+                    <div className="text-rose-300">
+                      stale/forbidden terms leaked: [
+                      {result.memory_mesh.correctness.forbidden_found.join(", ")}]
+                    </div>
+                  )}
+                </div>
+              )}
 
               {result.memory_mesh.qa_response.limitations.length > 0 && (
                 <div className="p-3 rounded-lg bg-amber-500/10 border border-amber-500/30 text-xs text-amber-200 space-y-1">
@@ -448,7 +523,7 @@ export function MemoryArenaPage() {
 
               {/* Retrieved Evidence */}
               <div className="space-y-2">
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400 flex items-center gap-1.5">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-300 flex items-center gap-1.5">
                   <Layers className="w-3.5 h-3.5" /> Retrieved Evidence (
                   {result.memory_mesh.qa_response.evidence.length})
                 </h3>
@@ -464,7 +539,7 @@ export function MemoryArenaPage() {
                         </span>
                         <MemoryStatusBadge status={ev.status} />
                       </div>
-                      <div className="flex items-center justify-between text-[11px] font-mono text-zinc-400">
+                      <div className="flex items-center justify-between text-[11px] font-mono text-zinc-300">
                         <span>{ev.context_key}</span>
                         <span>score={ev.retrieval_score.toFixed(3)}</span>
                       </div>
@@ -475,7 +550,7 @@ export function MemoryArenaPage() {
 
               {/* Conflict & Ingestion Decisions */}
               <div className="space-y-2">
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400 flex items-center gap-1.5">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-300 flex items-center gap-1.5">
                   <AlertTriangle className="w-3.5 h-3.5 text-amber-400" /> Conflict &amp; Ingestion Decision Trace
                 </h3>
                 <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
@@ -490,20 +565,30 @@ export function MemoryArenaPage() {
                             <ResolutionBadge resolution={dec.resolution} />
                             <ResolutionStateBadge state={dec.resolution_state} />
                           </div>
-                          <span className="font-mono text-[11px] text-zinc-400">
+                          <span className="font-mono text-[11px] text-zinc-300">
                             {dec.claim.canonical_attribute}={dec.claim.raw_value}
                           </span>
                         </div>
-                        <p className="text-zinc-300 text-[11px]">{dec.reasoning_summary}</p>
+                        <p className="text-zinc-300 text-xs">{dec.reasoning_summary}</p>
                       </div>
                     ))
                   )}
                 </div>
               </div>
 
-              <div className="text-[11px] font-mono text-zinc-500 pt-1">
-                Latency: ingest={result.memory_mesh.ingest_latency_ms} ms · query=
-                {result.memory_mesh.query_latency_ms} ms · total={result.memory_mesh.total_latency_ms} ms
+              <div className="grid grid-cols-3 gap-2 pt-1 text-center font-mono text-xs">
+                <div className="p-2 rounded bg-zinc-950/70 border border-zinc-800">
+                  <div className="text-[10px] text-zinc-400">Ingest + Conflict</div>
+                  <div className="text-zinc-200">{result.memory_mesh.ingest_latency_ms} ms</div>
+                </div>
+                <div className="p-2 rounded bg-zinc-950/70 border border-zinc-800">
+                  <div className="text-[10px] text-zinc-400">Retrieval + QA</div>
+                  <div className="text-zinc-200">{result.memory_mesh.query_latency_ms} ms</div>
+                </div>
+                <div className="p-2 rounded bg-zinc-950/70 border border-zinc-800">
+                  <div className="text-[10px] text-zinc-400">End-to-End Total</div>
+                  <div className="text-indigo-200 font-semibold">{result.memory_mesh.total_latency_ms} ms</div>
+                </div>
               </div>
             </section>
           </div>

@@ -29,6 +29,12 @@ export function ConflictsPage({ onSelectMemory }: ConflictsPageProps) {
   const [coexistKey, setCoexistKey] = useState("service");
   const [coexistVal, setCoexistVal] = useState("prototype_service");
 
+  const healthQuery = useQuery({
+    queryKey: ["health"],
+    queryFn: () => memoryApi.getHealth(),
+  });
+  const canMutate = healthQuery.data?.mutations_enabled !== false;
+
   const conflictsQuery = useQuery({
     queryKey: ["conflicts", stateFilter],
     queryFn: () =>
@@ -447,10 +453,16 @@ export function ConflictsPage({ onSelectMemory }: ConflictsPageProps) {
                       </div>
                     )}
 
+                    {!canMutate && (
+                      <div className="p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-200 text-xs">
+                        Public read-only protection active: shared conflict resolution mutations require admin authorization.
+                      </div>
+                    )}
+
                     <div className="flex justify-end">
                       <button
                         type="submit"
-                        disabled={resolveMutation.isPending}
+                        disabled={!canMutate || resolveMutation.isPending}
                         className="px-4 py-2 rounded-lg text-xs font-medium bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white"
                       >
                         {resolveMutation.isPending ? "Applying Resolution..." : "Apply Manual Resolution"}

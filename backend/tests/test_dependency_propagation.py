@@ -385,7 +385,12 @@ def test_demo_load_exposes_depends_on_graph_and_upstream_review_http(tmp_path):
             json={"target_memory_id": fastapi_id, "proposed_value": "Litestar", "max_hops": 4},
         )
         assert preview_res.status_code == 200
-        assert preview_res.json()["affected_memories"][0]["memory"]["status"] == "CURRENT"  # Non-mutating!
+        preview_body = preview_res.json()
+        assert preview_body["new_value"] == "Litestar"
+        assert preview_body["affected_memories"][0]["memory"]["status"] == "CURRENT"  # Non-mutating!
+        assert "Litestar" in preview_body["affected_memories"][0]["reason_for_review"]
+        assert "Flask" not in preview_body["affected_memories"][0]["reason_for_review"]
+        assert preview_body["affected_memories"][0]["open_conflict_id"] is None
 
     engine.dispose()
 

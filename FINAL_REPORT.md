@@ -18,7 +18,7 @@ flowchart TB
     ARENA_UI["Memory Arena (RAG vs MemoryMesh)"]
     IMP_UI["Impact Analysis (Bounded Graph + Preview)"]
     GRAPH_UI["Memory Graph & Timeline"]
-    EVAL_UI["Evaluation Lab (72-Case + 22-Case)"]
+    EVAL_UI["Evaluation Lab (4 Benchmark Suites)"]
   end
 
   subgraph API["FastAPI REST Layer (/api/v1) + Public Security Guards"]
@@ -40,7 +40,7 @@ flowchart TB
     RAG["VectorRAGBaseline (Fair Top-k Cosine Store + Metadata + Gemini/Extractive)"]
   end
 
-  DB[("SQLAlchemy 2.0 (7 Tables)\nSQLite WAL / PostgreSQL 16")]
+  DB[("SQLAlchemy 2.0 (7 Tables)\nZero-Setup SQLite WAL (Default) / PostgreSQL")]
 
   Frontend --> API
   R_MEM --> EXT --> NORM --> MATCH --> CLS --> STATE --> DEP --> DB
@@ -79,6 +79,7 @@ MemoryMesh replaces append-only chunking with a structured, auditable pipeline:
 6. **Public-Deployment API Safety (`backend/app/core/security.py`):**
    - `GEMINI_API_KEY` is never logged, exposed in `/api/v1/health`, or sent to the frontend.
    - Destructive database routes (`/api/v1/demo/reset`, `/api/v1/demo/load` when `preserve_existing=false`, `/evaluations/*/run`) support `ALLOW_DESTRUCTIVE_DEMO_ROUTES=false` and `ADMIN_API_KEY` (`X-Admin-Key` header via constant-time `hmac.compare_digest`).
+   - Public-demo posture controls (`PUBLIC_DEMO_MODE=true` and `TRUST_UNAUTHENTICATED_SOURCE_TYPES=false` in `.env.production.example`) lock shared mutations without `X-Admin-Key`, downgrade unauthenticated elevated `source_type` claims (`official_doc`/`architecture_decision`/`commit`/`ticket` -> `user_statement`, reliability capped at `0.65`), and expose safe booleans on `/api/v1/health` so the UI displays read-only/trust notices cleanly.
    - AI-triggering endpoints (`/memories/ingest`, `/query`, `/arena/compare`, `/evaluations/advanced/run`) enforce a sliding-window per-client rate limit (`LLM_RATE_LIMIT_PER_MINUTE`, HTTP `429`).
 
 ### Threat Model Limitations (Explicit)
@@ -132,12 +133,16 @@ After implementing attribute-aware gating (`_filter_by_requested_attribute`, syn
 - **Post-Fix Fallback (28 Cases, `all-MiniLM-L6-v2`):** **25 / 28 (89.29%)** answer correctness (up from `23/28 = 82.14%`), **92.86%** lifecycle status accuracy, **0.0%** stale-answer error rate (`0/14` applicable; Vector RAG `12/14 = 85.71%`), **100.0%** (`6/6`) cross-category historical accuracy (now including `f_ooo_2`), **100.0%** (`5/5`) unsupported rejection (`f_unsup_1` fixed). Remaining failures: `f_ctx_3`, `f_auth_2`, `f_inj_2`.
 - **Post-Fix Live Gemini Subset (9 Cases, `gemini-2.5-flash`):** **9 / 9 (100.0%)** lifecycle status accuracy, **100.0%** (`8/8`) evidence accuracy, **100.0%** (`1/1`) unsupported rejection (`f_ooo_2` fixed cleanly!). Strict substring token-exclusion pass count was **5 / 9 (55.56%)** vs Vector RAG **2 / 9 (22.22%)** because Gemini phrasing echoed `evidence_text` transition phrases (`"having migrated from Tornado"`, `"migrating to Litestar"`, `"migrated from MariaDB"`) or `supporting_history` (`MySQL`).
 
-### 4.3 Automated Tests, Live Gemini & Live E2E Verification
-- **Backend `pytest -v`:** **47 / 47 passed** in `47.00s` (unsandboxed on Windows due to Starlette `TestClient` `socketpair()` sandbox block; `tests/conftest.py` keeps unit runs deterministic with `LLM_PROVIDER=fallback`).
+### 4.3 Automated Tests, Live Gemini & Live Playwright UI Verification
+- **Backend `pytest -v`:** **48 / 48 passed** in `58.50s` (unsandboxed on Windows due to Starlette `TestClient` `socketpair()` sandbox block; `tests/conftest.py` keeps unit runs deterministic with `LLM_PROVIDER=fallback`, covering citation integrity reconciliation, Sanic vs Tornado contradiction demo, non-mutating Litestar impact preview, attribute gating, `BEFORE` vs `AS_OF`, and public demo security guards).
 - **Controlled 22-Case Dev Suite (`all-MiniLM-L6-v2`):** **22 / 22 (100.0%)**, retrieval P/R `96.21% / 100.0%`, avg `28.523 ms`.
-- **Frontend `vitest run` (`npm test`) & `npm run build`:** **3 / 3 passed**; production bundle built cleanly (`tsc -b && vite build` in `18.44s`).
-- **Focused Live Gemini Attribute-Gating Smoke Test (`gemini-2.5-flash`):** `"What Kubernetes version does Project Atlas use?"` -> `NOT_FOUND` (`0` evidence), `"What message broker does Project Atlas use?"` -> `NOT_FOUND` (`0` evidence), `"What framework does Project Atlas currently use?"` -> `SUPPORTED` (`FastAPI`, `[uuid]`).
-- **Browser UI / Docker Runtime Status:** Chrome DevTools `DevToolsActivePort` and Docker Desktop Linux Engine (`npipe:////./pipe/dockerDesktopLinuxEngine`) were unavailable on this host (`docker compose config -q` validated YAML syntax cleanly); see [COMPETITION_VALIDATION.md](COMPETITION_VALIDATION.md) for the full verification matrix, deployment blockers, and manual browser checklist.
+- **Frontend `vitest run` (`npm test`) & `npm run build`:** **3 / 3 passed**; production bundle built cleanly (`tsc -b && vite build` in `30.66s`).
+- **Live Citation Integrity, Genuine Conflict, Preview & Attribute Gating Probes (`gemini-2.5-flash`):**
+  - `"What framework does Project Atlas currently use?"` -> `SUPPORTED`, all 4 inline `[uuid]` citations (`FastAPI`, `Sanic`, `Tornado`, `Django`) verified present in `evidence` and clickable in UI (`_reconcile_citations_and_evidence`).
+  - Project Atlas `/demo/load` (`7` events -> `9` memories, `3` open conflicts, `1` disputed): demonstrates genuine same-entity, same-attribute, same-context framework contradiction (`Sanic` vs `Tornado` on `service:atlas_billing_service`) alongside context coexistence (`Django` on `service:atlas_admin_service`), hedged `Node.js` (`backend_technology`), and `Flask -> FastAPI` migration.
+  - Non-mutating Impact Preview (`FastAPI -> Litestar`): generates `"Hypothetical preview (non-mutating): changing backend_framework from 'FastAPI' to 'Litestar'..."` cleanly even when `Render` already carries an open prior `NEEDS_REVIEW` alert.
+  - `"What framework did Atlas use before November 28, 2026?"` -> `SUPPORTED` (`Flask`); `"What Kubernetes version does Project Atlas use?"` -> `NOT_FOUND`.
+- **Playwright Browser & Docker Runtime Status:** Headless Chromium Playwright audited live Vite (`127.0.0.1:5173`) + FastAPI (`127.0.0.1:8000`) routes (`/` dark & light, `/arena`, `/ask`, `/conflicts`, `/graph`, `/impact`, `/evaluation`) with **`0` console errors, `0` uncaught page errors, and `0` HTTP >= 400 responses**. `docker compose config -q` validated the zero-setup SQLite stack cleanly; Docker Desktop Linux Engine (`//./pipe/dockerDesktopLinuxEngine`) was stopped on the validation Windows host so container runtime build/up was not run locally.
 
 ---
 
@@ -181,5 +186,5 @@ After implementing attribute-aware gating (`_filter_by_requested_attribute`, syn
 
 1. **Deterministic Fallback Grammar (`f_ctx_3`, `f_auth_2`, `f_inj_2`):** Fallback regex rules still miss complex phrasing like `"The Timberline reporting service uses DuckDB"` (`f_ctx_3`), and strict deterministic answers can differ on phrasing expectations (`f_auth_2`, `f_inj_2`). Live `gemini-2.5-flash` resolves open-domain extraction cleanly, though `expected_answer_excludes` substring scoring penalizes Gemini when it naturally echoes `"migrated from <old>"` from stored `evidence_text`.
 2. **Free-Tier LLM Quota & Latency:** Live `gemini-2.5-flash` adds ~`2.0s` avg latency vs ~`27 ms` in deterministic fallback mode and is bounded by Free Tier `15 RPM` limits (`--pace-seconds 4.5` required for batch LLM runs).
-3. **Public Multi-Tenant Write Isolation:** `POST /api/v1/arena/compare` isolates runs in per-request ephemeral SQLite DBs and `/demo/reset` + destructive `/demo/load` + `/evaluations/*/run` are lockable via `ADMIN_API_KEY` and `ALLOW_DESTRUCTIVE_DEMO_ROUTES=false`. However, `POST /api/v1/memories/ingest` and `POST /api/v1/conflicts/{id}/resolve` operate on the shared configured database without per-user tenant auth—requiring gateway authentication or read-only/ephemeral isolation before open multi-user public hosting.
-4. **Container & Browser Tooling on Validation Host:** `docker compose config -q` succeeded, while `docker compose up --build` and live Chrome DevTools screenshots could not execute locally because Docker Desktop Engine and Chrome remote debugging (`DevToolsActivePort`) were inactive on the host.
+3. **Public Multi-Tenant Write Isolation:** `POST /api/v1/arena/compare` isolates runs in per-request ephemeral SQLite DBs; setting `PUBLIC_DEMO_MODE=true`, `TRUST_UNAUTHENTICATED_SOURCE_TYPES=false`, `ALLOW_DESTRUCTIVE_DEMO_ROUTES=false`, and `ADMIN_API_KEY` (as configured in `.env.production.example`) blocks unauthenticated mutations on shared DB writes (`/memories/ingest`, `/conflicts/{id}/resolve`, `/demo/*`, `/evaluations/*/run`) and caps unauthenticated source trust, while preserving read-only exploration and Memory Arena demos.
+4. **Container Tooling on Validation Host:** `docker compose config -q` succeeded, while `docker compose up --build` could not execute locally because Docker Desktop Engine (`//./pipe/dockerDesktopLinuxEngine`) was inactive on the Windows host.
