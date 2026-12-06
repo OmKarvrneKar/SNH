@@ -350,6 +350,32 @@ export interface EntityOptionOut {
   display_name: string;
 }
 
+export interface KnowledgeReplayRequest {
+  entity: string;
+  attribute: string;
+  context_key: string;
+  valid_at: string;
+  known_at: string;
+}
+
+export interface KnowledgeReplayResponse {
+  status: "SUPPORTED" | "CONFLICTING" | "UNCERTAIN" | "NOT_FOUND" | "HISTORY_UNAVAILABLE";
+  scope: KnowledgeReplayRequest;
+  coverage_started_at: string | null;
+  snapshot_at: string | null;
+  claims: {
+    memory_id: string;
+    value: string;
+    status: MemoryStatus;
+    verification_status: VerificationStatus;
+    valid_from: string | null;
+    valid_to: string | null;
+    source_name: string;
+    source_type: string;
+    evidence_text: string;
+  }[];
+}
+
 export interface RecentActivityOut {
   conflict_id: string;
   entity?: string | null;

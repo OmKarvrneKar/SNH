@@ -69,7 +69,7 @@ def main() -> None:
                         if index < 2
                         else ATLAS_REPLAY_START + timedelta(days=6, hours=index)
                     )
-                    db.info["knowledge_clock"] = lambda: learned_at
+                    db.info["knowledge_clock"] = lambda captured_at=learned_at: captured_at
                     ingestion.ingest(
                         db,
                         IngestRequest(

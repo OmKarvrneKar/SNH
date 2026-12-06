@@ -64,3 +64,7 @@ Run these 4 prompts in sequence:
 
 After the images build, the judge demo runs offline with its default hash embedder. The live demo and saved MiniLM benchmark remain separately labeled. Without Docker, run `python -m app.judge_demo` from `backend` using the installed project environment, then start Vite from `frontend` with `VITE_PROXY_TARGET=http://127.0.0.1:8001` set in that terminal.
 
+## Optional closing — Knowledge Replay
+
+On the judge dashboard, open **Knowledge Replay**. Click **Atlas before late update**, then **Atlas after late update**. The fact date stays November 29. The first snapshot shows Flask from the architecture decision. The second shows FastAPI from a migration reported on November 30 and effective November 28. The replay timestamps in this fixture are simulated. Ordinary Ask MemoryMesh queries still use the current knowledge graph.
+

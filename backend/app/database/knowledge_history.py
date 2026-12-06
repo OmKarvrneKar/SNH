@@ -2,7 +2,7 @@
 
 from datetime import datetime, timezone
 
-from sqlalchemy import JSON, DateTime, Index, String, delete, event, inspect, select, true
+from sqlalchemy import JSON, DateTime, Engine, Index, String, delete, event, inspect, select, true
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, joinedload, mapped_column
 
 from app.database.session import ReplaySession
@@ -72,7 +72,7 @@ def _append_revisions(db: Session, entity_ids: set[str], captured_at: datetime) 
     db.add_all(revisions.values())
 
 
-def init_knowledge_history(engine, *, started_at: datetime | None = None) -> None:
+def init_knowledge_history(engine: Engine, *, started_at: datetime | None = None) -> None:
     if engine.dialect.name != "sqlite":
         return
 
@@ -120,7 +120,7 @@ def _collect_changed_entities(db, _flush_context, _instances) -> None:
 
     changed = db.info.setdefault("knowledge_entities", set())
     for memory in db.new.union(db.dirty).union(db.deleted):
-        if isinstance(memory, Memory) and db.is_modified(memory, include_collections=False):
+        if isinstance(memory, Memory) and (memory in db.deleted or db.is_modified(memory, include_collections=False)):
             entity_id = memory.entity_id or (memory.entity.id if memory.entity else None)
             if entity_id:
                 changed.add(entity_id)

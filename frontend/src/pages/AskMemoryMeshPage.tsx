@@ -12,6 +12,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { memoryApi } from "../services/api";
+import { KnowledgeReplayPanel } from "../components/KnowledgeReplayPanel";
 import type { QueryResponse } from "../types/memory";
 import {
   AnswerStatusBadge,
@@ -105,6 +106,8 @@ export function AskMemoryMeshPage({ onSelectMemory }: AskMemoryMeshPageProps) {
           Query current truth, historical timelines, service contexts, and unresolved conflicts with traceable evidence citations.
         </p>
       </div>
+
+      <KnowledgeReplayPanel openByDefault={searchParams.get("replay") === "atlas"} />
 
       {/* Starter Prompt Chips */}
       <div className="space-y-2">

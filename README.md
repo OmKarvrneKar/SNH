@@ -185,6 +185,8 @@ Open [http://127.0.0.1:3001](http://127.0.0.1:3001) and follow the Project Atlas
 
 To reset only the isolated walkthrough, run `docker compose -f compose.judge.yml restart backend`. Stop it with `docker compose -f compose.judge.yml down`. See the [three-minute demo script](docs/DEMO_SCRIPT.md).
 
+**Knowledge Replay** is available in the judge build and standard SQLite application. In Ask MemoryMesh, supply an exact entity, attribute, context, fact date, and knowledge cutoff. Replay matches claims against the latest snapshot visible at that cutoff and shows the source excerpt captured with it. SQLite records new snapshots on memory changes and takes one baseline when replay is first enabled on an existing database. Earlier cutoffs return `HISTORY_UNAVAILABLE`. The judge fixture uses a simulated arrival time so the same November 29 question shows Flask before the migration was reported and FastAPI afterward.
+
 ## Persistent Docker Compose Stack
 
 The standard stack uses the `sqlite_data` volume and serves the Nginx frontend on port `3000`. A root `.env` is optional. Set `GEMINI_API_KEY` and `LLM_PROVIDER=auto` there if you need Gemini. Existing settings take precedence over the Compose defaults.
@@ -232,6 +234,7 @@ Interactive OpenAPI schemas are served at `/docs`. Core `/api/v1` endpoints:
 | `/api/v1/memories/ingest` | `POST` | Extract atomic facts, run 7-way classifier, link `DEPENDS_ON` edges | Rate-limited; blocked in `PUBLIC_DEMO_MODE` without `X-Admin-Key` |
 | `/api/v1/memories`, `/{id}`, `/{id}/detail` | `GET` | Browse memories, filter by status/entity/context, inspect provenance | Read-only |
 | `/api/v1/query` | `POST` | Grounded QA with temporal routing, `[uuid]` citations, attribute gating | Rate-limited |
+| `/api/v1/knowledge/replay` | `POST` | Match an exact entity, attribute, and context at both a fact date and a knowledge cutoff | Read-only, SQLite |
 | `/api/v1/conflicts`, `/{id}` | `GET` | List open/resolved conflicts & inspect side-by-side claims | Read-only |
 | `/api/v1/conflicts/{id}/resolve` | `POST` | Manual resolution (`ACCEPT_INCOMING`, `REJECT_INCOMING`, `MARK_COEXIST`, `CONFIRM_DOWNSTREAM`) | Blocked in `PUBLIC_DEMO_MODE` without `X-Admin-Key` |
 | `/api/v1/dashboard/summary`, `/graph`, `/timeline` | `GET` | KPI counters, React Flow graph nodes/edges, chronological timeline | Read-only |

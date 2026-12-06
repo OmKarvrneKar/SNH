@@ -16,6 +16,8 @@ import type {
   ImpactPreviewRequest,
   IngestRequest,
   IngestResponse,
+  KnowledgeReplayRequest,
+  KnowledgeReplayResponse,
   MemoryDetailOut,
   MemoryOut,
   MemoryStatus,
@@ -109,6 +111,12 @@ export const memoryApi = {
   getHealth: () => request<HealthResponse>("/health"),
 
   getDashboardSummary: () => request<DashboardSummaryOut>("/dashboard/summary"),
+
+  replayKnowledge: (input: KnowledgeReplayRequest) =>
+    request<KnowledgeReplayResponse>("/knowledge/replay", {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
 
   resetDemoDataset: () =>
     request<DashboardSummaryOut>("/demo/reset", {

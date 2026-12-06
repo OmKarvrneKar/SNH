@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import AwareDatetime, BaseModel, StringConstraints
+from pydantic import AwareDatetime, BaseModel, Field, StringConstraints
 from sqlalchemy.orm import Session
 
 from app.core.enums import MemoryStatus, SourceType, VerificationStatus
@@ -45,7 +45,7 @@ class ReplayResponse(BaseModel):
     scope: ReplayRequest
     coverage_started_at: AwareDatetime | None = None
     snapshot_at: AwareDatetime | None = None
-    claims: list[ReplayClaim] = []
+    claims: list[ReplayClaim] = Field(default_factory=list)
 
 
 @router.post("/replay", response_model=ReplayResponse)

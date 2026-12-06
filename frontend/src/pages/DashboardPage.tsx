@@ -184,12 +184,13 @@ export function DashboardPage({ onSelectMemory }: DashboardPageProps) {
       {judgeDemo && (
         <section aria-labelledby="judge-walkthrough" className="rounded-xl border border-indigo-500/30 bg-indigo-500/5 p-4 space-y-3">
           <h2 id="judge-walkthrough" className="text-sm font-semibold text-zinc-100">Project Atlas walkthrough</h2>
-          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
             {[
               { label: "Current framework", path: `/ask?${new URLSearchParams({ question: "What framework does Project Atlas currently use?" })}`, detail: "Find FastAPI and open its source citation." },
               { label: "Historical answer", path: `/ask?${new URLSearchParams({ question: "What framework did Atlas use before November 28, 2026?" })}`, detail: "Find Flask before the migration." },
               { label: "Billing conflict", path: "/conflicts", detail: "Compare the evidence for Sanic and Tornado." },
               { label: "Dependency impact", path: "/impact", detail: "See why the Render deployment needs review." },
+              { label: "Knowledge Replay", path: "/ask?replay=atlas", detail: "Compare what Atlas knew before and after a late migration update." },
             ].map(({ label, path, detail }) => (
               <Link key={label} to={path} className="rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 hover:border-indigo-400 focus-visible:outline focus-visible:outline-indigo-400">
                 <span className="flex items-center justify-between gap-2 text-xs font-semibold text-indigo-200">

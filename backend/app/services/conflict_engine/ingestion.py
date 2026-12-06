@@ -372,7 +372,10 @@ class IngestionService:
     def _build_replay_response(db: Session, source: Source) -> IngestResponse:
         records = (
             db.query(ConflictRecord)
-            .filter(ConflictRecord.incoming_source_id == source.id)
+            .filter(
+                ConflictRecord.incoming_source_id == source.id,
+                ConflictRecord.detected_relationship != "UPSTREAM_DEPENDENCY_CHANGED",
+            )
             .order_by(ConflictRecord.created_at.asc())
             .all()
         )
