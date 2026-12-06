@@ -9,6 +9,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api.router import api_router
 from app.core.config import get_settings
 from app.database.init_db import init_db
+from app.database.knowledge_history import init_knowledge_history
+from app.database.session import engine
 
 
 def create_app(run_init_db: bool = True) -> FastAPI:
@@ -19,6 +21,7 @@ def create_app(run_init_db: bool = True) -> FastAPI:
     async def app_lifespan(_app: FastAPI):
         if run_init_db:
             init_db()
+            init_knowledge_history(engine)
         yield
 
     app = FastAPI(

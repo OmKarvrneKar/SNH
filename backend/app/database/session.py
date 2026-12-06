@@ -15,6 +15,10 @@ class Base(DeclarativeBase):
     """Shared SQLAlchemy 2.0 declarative base."""
 
 
+class ReplaySession(Session):
+    """Application sessions that record SQLite knowledge revisions."""
+
+
 def _enable_sqlite_pragmas(dbapi_connection, _connection_record) -> None:
     """Enforce foreign keys and WAL mode on SQLite connections."""
     cursor = dbapi_connection.cursor()
@@ -39,7 +43,7 @@ def build_engine(database_url: Optional[str] = None) -> Engine:
 
 
 engine = build_engine()
-SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False, expire_on_commit=False)
+SessionLocal = sessionmaker(bind=engine, class_=ReplaySession, autoflush=False, expire_on_commit=False)
 
 
 def get_db() -> Generator[Session, None, None]:

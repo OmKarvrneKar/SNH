@@ -84,14 +84,14 @@ flowchart TB
 
 ## Benchmark Comparison Summary
 
-MemoryMesh enforces strict **anti-leakage discipline**: the `28`-case **Fresh Untouched Benchmark** (`evaluation/fresh_untouched_eval.json`, `snh-fresh-untouched-v1`, unfamiliar entities) was frozen and evaluated once with zero pre-tuning. Generated results in `evaluation/results/` are explicitly separated by suite and run configuration:
+The 28-case **Fresh Untouched Benchmark** (`evaluation/fresh_untouched_eval.json`, `snh-fresh-untouched-v1`) was frozen and evaluated once before tuning against it. The [packaged results](evaluation/reference_results/) retain each suite and run configuration:
 
 | Suite & Configuration | MemoryMesh Factual Correctness | Fair Vector RAG Correctness | Stale-Answer Error (MM vs RAG) | Notes |
 | :--- | :---: | :---: | :---: | :--- |
-| **Original Untouched (`28` cases · `fallback` · `all-MiniLM-L6-v2`)** | **23 / 28 (82.14%)** | **10 / 28 (35.71%)** | **0.0%** vs **42.86%** | Preserved verbatim (`evaluation/results/fresh_untouched_eval_fallback.json`); includes original `f_ooo_2` & `f_unsup_1` failures |
+| **Original Untouched (`28` cases · `fallback` · `all-MiniLM-L6-v2`)** | **23 / 28 (82.14%)** | **10 / 28 (35.71%)** | **0.0%** vs **42.86%** | Preserved verbatim in `evaluation/reference_results/fresh_untouched_eval_fallback.json`, including `f_ooo_2` and `f_unsup_1` failures |
 | **Original Untouched Gemini Subset (`9` cases · `gemini-2.5-flash` · `all-MiniLM-L6-v2`)** | **8 / 9 (88.89%)** | **3 / 9 (33.33%)** | **0.0%** vs **55.56%** | Paced `4.5s` for 15 RPM Free Tier (`fresh_untouched_eval_gemini.json`); `1` failure (`f_ooo_2`) |
 | **Post-Fix Regression (`28` cases · `fallback` · `all-MiniLM-L6-v2`)** | **25 / 28 (89.29%)** | **10 / 28 (35.71%)** | **0.0%** vs **42.86%** | Not untouched: re-run on frozen dataset after fixing `f_ooo_2` and `f_unsup_1` (`100%` historical, `100%` unsupported rejection) |
-| **Post-Fix Regression Gemini Subset (`9` cases · `gemini-2.5-flash` · `all-MiniLM-L6-v2`)** | **5 / 9 (55.56%) automated** · **9 / 9 semantic human review** | **2 / 9 (22.22%)** | `44.44%` substring echo | `100%` lifecycle status (`9/9`); `4` faithful Gemini answers triggered naive `expected_answer_excludes` by quoting `"migrated from ..."` verbatim |
+| **Post-Fix Regression Gemini Subset (`9` cases · `gemini-2.5-flash` · `all-MiniLM-L6-v2`)** | **5 / 9 (55.56%) automated** · **9 / 9 agent-assisted semantic review** | **2 / 9 (22.22%)** | `44.44%` substring echo | `100%` lifecycle status (`9/9`); `4` responses triggered `expected_answer_excludes` by quoting `"migrated from ..."` verbatim |
 | **Advanced Regression Lab (`72` cases · `snh-regression-v2` · `fallback` · `all-MiniLM-L6-v2`)** | **72 / 72 (100.0%)** | **17 / 72 (23.61%)** | **0.0%** vs **48.61%** | Used during development; updated from `18/72` after tightening unsupported attribute `us_6` |
 | **Controlled Dev Suite (`22` cases · `m3-retrieval-v1`)** | **22 / 22 (100.0%)** | — | — | `96.21%` precision / `100%` recall (`all-MiniLM-L6-v2` live test) · `81.82%` precision / `100%` recall (`hash` offline test artifact) |
 
@@ -169,26 +169,32 @@ python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 cd frontend
 npm run dev -- --host 127.0.0.1 --port 5173
 ```
-Open `http://127.0.0.1:5173` and click **Load Project Atlas Demo** on the Dashboard (if not already populated) to explore the 9-memory synthetic dataset.
+Open `http://127.0.0.1:5173` and use **Ingest Knowledge** (`/ingest`) to add real facts and documents, or explore side-by-side comparisons in **Memory Arena** (`/arena`).
 
 ---
 
-## Containerized Startup (Docker Compose)
+## Reproducible Judge Demo
 
-Docker Compose runs the multi-stage FastAPI backend (with pre-cached `all-MiniLM-L6-v2` weights and persistent `sqlite_data:/workspace/data` volume) behind the Nginx frontend on port `3000`:
+From the repository root, run:
 
-1. Create a root `.env` from `.env.production.example` **only if absent**, then set a strong `ADMIN_API_KEY` (and optional `GEMINI_API_KEY`):
-   - **Windows (PowerShell):** `if (-not (Test-Path .env)) { Copy-Item .env.production.example .env }`
-   - **macOS / Linux:** `[ -f .env ] || cp .env.production.example .env`
-2. Start the stack:
+```bash
+docker compose -f compose.judge.yml up --build -d
+```
+
+Open [http://127.0.0.1:3001](http://127.0.0.1:3001) and follow the Project Atlas walkthrough on the dashboard. Each backend start creates a temporary SQLite database and ingests seven synthetic source events through the real pipeline. The demo uses the fallback extractor and hash embeddings, with no API keys required. The initial image build downloads the dependencies and bundled embedding model.
+
+To reset only the isolated walkthrough, run `docker compose -f compose.judge.yml restart backend`. Stop it with `docker compose -f compose.judge.yml down`. See the [three-minute demo script](docs/DEMO_SCRIPT.md).
+
+## Persistent Docker Compose Stack
+
+The standard stack uses the `sqlite_data` volume and serves the Nginx frontend on port `3000`. A root `.env` is optional. Set `GEMINI_API_KEY` and `LLM_PROVIDER=auto` there if you need Gemini. Existing settings take precedence over the Compose defaults.
+
+1. Start the stack:
    ```bash
    docker compose up -d --build
    ```
-3. Verify `http://127.0.0.1:3000` (UI) and `http://127.0.0.1:3000/api/v1/health` (proxied backend).
-4. Note for `PUBLIC_DEMO_MODE=true` deployments (default in `.env.production.example`): shared mutations (`/memories/ingest`, `/conflicts/{id}/resolve`, `/demo/*`) return HTTP `403` without `X-Admin-Key`, while read-only exploration and isolated `/arena/compare` demos remain accessible. To seed the initial synthetic dataset once against a public-demo container:
-   ```bash
-   curl -X POST "http://127.0.0.1:3000/api/v1/demo/load?preserve_existing=true" -H "X-Admin-Key: <your-admin-api-key>"
-   ```
+2. Verify `http://127.0.0.1:3000` (UI) and `http://127.0.0.1:3000/api/v1/health` (proxied backend).
+3. The default configuration enables public demo mode. Shared mutations require valid `X-Admin-Key` authorization, while read-only exploration and isolated Arena runs remain accessible. Keep the admin key server-side.
 
 ---
 
@@ -212,7 +218,7 @@ python evaluation/run_fresh_evaluation.py --backend sentence_transformers --llm 
 python evaluation/run_fresh_evaluation.py --backend sentence_transformers --llm gemini --gemini-subset --max-scenarios 3 --pace-seconds 4.5 --save
 ```
 
-> **Artifact Overwrite Protection:** Re-running `evaluation/run_fresh_evaluation.py --save` writes strictly to `evaluation/results/post_fix_fresh_regression_*.json` and **cannot overwrite** the preserved untouched baselines (`fresh_untouched_eval_fallback.json` and `fresh_untouched_eval_gemini.json`) or edit `evaluation/fresh_untouched_eval.json`. Generated `evaluation/results/*.json` artifacts are gitignored and reproducible locally via the commands above.
+The six [packaged reference reports](evaluation/reference_results/) are byte-for-byte copies of the recorded results. Both original untouched views always read their packaged copies. CLI reruns write to the ignored `evaluation/results/` directory. Evaluation runs triggered through the API are stored in the active database.
 
 ---
 
@@ -231,7 +237,7 @@ Interactive OpenAPI schemas are served at `/docs`. Core `/api/v1` endpoints:
 | `/api/v1/dashboard/summary`, `/graph`, `/timeline` | `GET` | KPI counters, React Flow graph nodes/edges, chronological timeline | Read-only |
 | `/api/v1/impact/{memory_id}`, `/impact/preview` | `GET`/`POST` | Real 4-hop downstream `DEPENDS_ON` impact & non-mutating hypothetical preview | Read-only / non-mutating |
 | `/api/v1/arena/presets`, `/arena/compare` | `GET`/`POST` | Isolated ephemeral side-by-side `VectorRAGBaseline` vs `MemoryMesh` runs | Rate-limited; isolated ephemeral SQLite per request |
-| `/api/v1/demo/load`, `/demo/reset` | `POST` | Load synthetic 7-event Project Atlas dataset or reset database | Guarded by `ALLOW_DESTRUCTIVE_DEMO_ROUTES`, `PUBLIC_DEMO_MODE`, & `X-Admin-Key` |
+| `/api/v1/demo/reset` | `POST` | Reset database tables (clear all memories, sources, entities, and conflicts) | Guarded by `ALLOW_DESTRUCTIVE_DEMO_ROUTES`, `PUBLIC_DEMO_MODE`, & `X-Admin-Key` |
 | `/api/v1/evaluations/*` | `GET`/`POST` | View saved Dev/Regression/Untouched/Gemini reports or trigger runs | `POST .../run` guarded by admin/destructive toggle |
 
 ---
@@ -248,4 +254,4 @@ Interactive OpenAPI schemas are served at `/docs`. Core `/api/v1` endpoints:
 1. **Fallback Grammar Coverage:** In offline `fallback` mode, regex extraction misses rare phrasing (`f_ctx_3`, e.g., *"The Timberline reporting service uses DuckDB"*); live `gemini-2.5-flash` handles open-domain phrasing cleanly (~`2.0s` avg vs `~27 ms` fallback latency, subject to Free Tier `15 RPM` limits).
 2. **Uncalibrated Heuristic Confidence:** Confidence scores represent deterministic heuristic weights (`is_calibrated: false`), not empirically calibrated probabilities.
 3. **Strict Substring Scoring on Grounded Explanations:** `expected_answer_excludes` token checks penalize accurate Gemini answers that quote `"migrated from <old>"` verbatim from stored `evidence_text`.
-4. **Shared Database Write Scope:** Multi-user tenant authentication is out of hackathon scope; public shared hosting must enable `PUBLIC_DEMO_MODE=true` and `TRUST_UNAUTHENTICATED_SOURCE_TYPES=false` (default in `.env.production.example`).
+4. **Shared Database Write Scope:** The standard Compose defaults enable `PUBLIC_DEMO_MODE=true` and `TRUST_UNAUTHENTICATED_SOURCE_TYPES=false`. The application uses a single shared workspace.

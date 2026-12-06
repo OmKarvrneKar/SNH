@@ -6,13 +6,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session, joinedload
 
-from app.api.routes.memories import get_ingestion_service
 from app.api.serializers import serialize_memory
 from app.core.enums import MemoryStatus, RelationType, ResolutionState
-from app.core.security import enforce_llm_rate_limit, require_destructive_guard, require_mutation_guard
+from app.core.security import enforce_llm_rate_limit, require_destructive_guard
+from app.database.knowledge_history import reset_knowledge_history
 from app.database.session import get_db
 from app.models.memory import (
     ConflictRecord,
@@ -25,7 +25,6 @@ from app.models.memory import (
 )
 from app.schemas.insights import (
     DashboardSummaryOut,
-    DemoLoadResponse,
     EntityOptionOut,
     GraphEdgeOut,
     GraphNodeOut,
@@ -37,21 +36,19 @@ from app.schemas.insights import (
     TimelineEntryOut,
     TimelineResponseOut,
 )
-from app.schemas.memory import IngestRequest
 from app.services.conflict_engine.dependency_tracker import collect_impact_traversal
-from app.services.conflict_engine.ingestion import IngestionService
 from app.services.temporal.validity import ensure_utc
 from app.utils.normalizer import slugify
 
 router = APIRouter(tags=["insights"])
 
-DEMO_REFERENCE_DATE = datetime(2026, 12, 1, 12, 0, 0, tzinfo=timezone.utc)
 REPO_ROOT = Path(__file__).resolve().parents[4]
 EVAL_DIR = REPO_ROOT / "evaluation"
+REFERENCE_EVAL_DIR = EVAL_DIR / "reference_results"
 LATEST_EVAL_PATH = EVAL_DIR / "results" / "milestone3_eval_latest.json"
 LATEST_ADVANCED_EVAL_PATH = EVAL_DIR / "results" / "advanced_eval_latest.json"
-FRESH_EVAL_FALLBACK_PATH = EVAL_DIR / "results" / "fresh_untouched_eval_fallback.json"
-FRESH_EVAL_GEMINI_PATH = EVAL_DIR / "results" / "fresh_untouched_eval_gemini.json"
+FRESH_EVAL_FALLBACK_PATH = REFERENCE_EVAL_DIR / "fresh_untouched_eval_fallback.json"
+FRESH_EVAL_GEMINI_PATH = REFERENCE_EVAL_DIR / "fresh_untouched_eval_gemini.json"
 POST_FIX_FALLBACK_PATH = EVAL_DIR / "results" / "post_fix_fresh_regression_fallback.json"
 POST_FIX_GEMINI_PATH = EVAL_DIR / "results" / "post_fix_fresh_regression_gemini.json"
 
@@ -319,31 +316,26 @@ def _import_eval_runner():
     return run_retrieval_evaluation
 
 
-def _load_disk_eval_with_meta(path: Path, extra_meta: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+def _load_disk_eval_with_meta(path: Path, extra_meta: Dict[str, Any]) -> Dict[str, Any]:
     data = json.loads(path.read_text(encoding="utf-8"))
-    mtime_iso = datetime.fromtimestamp(path.stat().st_mtime, tz=timezone.utc).isoformat()
-    payload: Dict[str, Any] = {
-        "created_at": data.get("created_at") or mtime_iso,
-        **data,
-    }
-    if extra_meta:
-        payload.update(extra_meta)
-    return payload
+    if path.parent == REFERENCE_EVAL_DIR:
+        return {**data, **extra_meta, "artifact_source": "packaged_reference"}
+    created_at = data.get("created_at") or datetime.fromtimestamp(path.stat().st_mtime, tz=timezone.utc).isoformat()
+    return {**data, **extra_meta, "created_at": created_at}
 
 
 @router.get("/evaluations/latest")
 def get_latest_evaluation(db: Session = Depends(get_db)) -> Dict[str, Any]:
     """Return the latest stored evaluation run (preferring newer disk artifact when DB row is older)."""
-    latest_row = db.query(EvaluationRun).order_by(EvaluationRun.created_at.desc()).first()
+    latest_row = (
+        db.query(EvaluationRun)
+        .filter(EvaluationRun.run_name == "milestone3_retrieval_eval")
+        .order_by(EvaluationRun.created_at.desc())
+        .first()
+    )
+    meta = {"run_name": "milestone3_retrieval_eval", "evaluation_kind": "development_benchmark"}
     disk_data = (
-        _load_disk_eval_with_meta(
-            LATEST_EVAL_PATH,
-            {
-                "run_name": "milestone3_retrieval_eval",
-                "provider_name": "sentence_transformers",
-                "evaluation_kind": "development_benchmark",
-            },
-        )
+        _load_disk_eval_with_meta(LATEST_EVAL_PATH, meta)
         if LATEST_EVAL_PATH.exists()
         else None
     )
@@ -367,6 +359,10 @@ def get_latest_evaluation(db: Session = Depends(get_db)) -> Dict[str, Any]:
     if disk_data is not None:
         return disk_data
 
+    reference = REFERENCE_EVAL_DIR / LATEST_EVAL_PATH.name
+    if reference.is_file():
+        return _load_disk_eval_with_meta(reference, meta)
+
     raise HTTPException(
         status_code=404,
         detail="No evaluation report found yet. Trigger POST /api/v1/evaluations/run first.",
@@ -380,7 +376,7 @@ def trigger_evaluation_run(
 ) -> Dict[str, Any]:
     """Run the controlled retrieval & QA evaluation suite and persist real results."""
     runner = _import_eval_runner()
-    report = runner(embedding_backend=embedding_backend, save_report=True)
+    report = runner(embedding_backend=embedding_backend, save_report=False)
 
     run_record = EvaluationRun(
         run_name="milestone3_retrieval_eval",
@@ -425,14 +421,9 @@ def get_latest_advanced_evaluation(db: Session = Depends(get_db)) -> Dict[str, A
         .order_by(EvaluationRun.created_at.desc())
         .first()
     )
+    meta = {"run_name": "snh_advanced_regression_eval", "evaluation_kind": "advanced_regression_benchmark"}
     disk_data = (
-        _load_disk_eval_with_meta(
-            LATEST_ADVANCED_EVAL_PATH,
-            {
-                "run_name": "snh_advanced_regression_eval",
-                "evaluation_kind": "advanced_regression_benchmark",
-            },
-        )
+        _load_disk_eval_with_meta(LATEST_ADVANCED_EVAL_PATH, meta)
         if LATEST_ADVANCED_EVAL_PATH.exists()
         else None
     )
@@ -456,6 +447,10 @@ def get_latest_advanced_evaluation(db: Session = Depends(get_db)) -> Dict[str, A
     if disk_data is not None:
         return disk_data
 
+    reference = REFERENCE_EVAL_DIR / LATEST_ADVANCED_EVAL_PATH.name
+    if reference.is_file():
+        return _load_disk_eval_with_meta(reference, meta)
+
     raise HTTPException(
         status_code=404,
         detail="No advanced evaluation report found yet. Trigger POST /api/v1/evaluations/advanced/run first.",
@@ -474,9 +469,10 @@ def get_original_fresh_evaluation() -> Dict[str, Any]:
             "run_label": "Original Untouched 28-Case Benchmark (Fallback + all-MiniLM-L6-v2)",
         },
     )
-    if POST_FIX_FALLBACK_PATH.exists():
+    regression = POST_FIX_FALLBACK_PATH if POST_FIX_FALLBACK_PATH.is_file() else REFERENCE_EVAL_DIR / POST_FIX_FALLBACK_PATH.name
+    if regression.is_file():
         payload["post_fix_regression"] = _load_disk_eval_with_meta(
-            POST_FIX_FALLBACK_PATH,
+            regression,
             {"evaluation_kind": "post_fix_regression"},
         )
     return payload
@@ -494,9 +490,10 @@ def get_original_fresh_gemini_evaluation() -> Dict[str, Any]:
             "run_label": "Original Untouched 9-Case Live Gemini Comparison (gemini-2.5-flash + all-MiniLM-L6-v2)",
         },
     )
-    if POST_FIX_GEMINI_PATH.exists():
+    regression = POST_FIX_GEMINI_PATH if POST_FIX_GEMINI_PATH.is_file() else REFERENCE_EVAL_DIR / POST_FIX_GEMINI_PATH.name
+    if regression.is_file():
         payload["post_fix_regression"] = _load_disk_eval_with_meta(
-            POST_FIX_GEMINI_PATH,
+            regression,
             {"evaluation_kind": "post_fix_regression"},
         )
     return payload
@@ -513,7 +510,7 @@ def trigger_advanced_evaluation_run(
 ) -> Dict[str, Any]:
     """Run the 72-case held-out benchmark comparing MemoryMesh vs Conventional Vector RAG."""
     runner = _import_advanced_eval_runner()
-    report = runner(embedding_backend=embedding_backend, llm_mode=llm_mode, save_report=(llm_mode == "fallback"))
+    report = runner(embedding_backend=embedding_backend, llm_mode=llm_mode, save_report=False)
     if report.get("status") == "skipped_no_credentials":
         return report
 
@@ -551,61 +548,15 @@ def _clear_memory_tables(db: Session) -> None:
     db.query(Memory).delete()
     db.query(Source).delete()
     db.query(Entity).delete()
+    reset_knowledge_history(db)
     db.commit()
 
 
 @router.post("/demo/reset", response_model=DashboardSummaryOut, dependencies=[Depends(require_destructive_guard)])
 def reset_demo_database(db: Session = Depends(get_db)) -> DashboardSummaryOut:
-    """Clear all memory, source, entity, and conflict tables for a fresh demo."""
+    """Clear all memory, source, entity, and conflict tables."""
     _clear_memory_tables(db)
     return _build_dashboard_summary(db)
-
-
-@router.post("/demo/load", response_model=DemoLoadResponse)
-def load_project_atlas_demo(
-    preserve_existing: bool = Query(default=False),
-    x_admin_key: Optional[str] = Header(default=None, alias="X-Admin-Key"),
-    db: Session = Depends(get_db),
-    service: IngestionService = Depends(get_ingestion_service),
-) -> DemoLoadResponse:
-    """Ingest the synthetic Project Atlas demonstration dataset through the real pipeline."""
-    require_mutation_guard(x_admin_key=x_admin_key)
-    if not preserve_existing:
-        require_destructive_guard(x_admin_key=x_admin_key)
-        _clear_memory_tables(db)
-
-    demo_events = [
-        ("Project Atlas used Bottle from 2024 to 2025.", "official_doc", "legacy_archive"),
-        ("Project Atlas uses Flask with PostgreSQL. It is deployed on Render.", "architecture_decision", "adr_001"),
-        ("On November 28, 2026, Project Atlas migrated from Flask to FastAPI.", "commit", "commit_20261128"),
-        ("The Atlas admin service uses Django.", "user_statement", "eng_standup"),
-        ("I think Project Atlas now uses Node.js, but I'm not sure.", "chat", "slack_random"),
-        # Genuine same-entity, same-attribute, same-context overlapping-time framework contradiction
-        ("The Atlas billing service uses Sanic.", "architecture_decision", "billing_adr_01"),
-        ("The Atlas billing service uses Tornado.", "official_doc", "billing_spec_02"),
-    ]
-
-    ingest_results = []
-    for text, source_type, source_name in demo_events:
-        res = service.ingest(
-            db,
-            IngestRequest(
-                text=text,
-                source_type=source_type,  # type: ignore[arg-type]
-                source_name=source_name,
-                source_reference="synthetic_demo_dataset",
-                reported_at=DEMO_REFERENCE_DATE,
-                reference_date=DEMO_REFERENCE_DATE,
-            ),
-        )
-        ingest_results.append(res)
-
-    return DemoLoadResponse(
-        status="loaded",
-        events_ingested=len(ingest_results),
-        summary=_build_dashboard_summary(db),
-        ingest_results=ingest_results,
-    )
 
 
 def _build_impact_response(

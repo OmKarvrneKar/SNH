@@ -1,0 +1,478 @@
+{
+  "dataset_version": "m3-retrieval-v1",
+  "embedding_backend": "hash",
+  "dataset_size": 22,
+  "passed_count": 22,
+  "failed_count": 0,
+  "metrics": {
+    "overall_pass_rate": 1.0,
+    "retrieval_precision": 0.8182,
+    "retrieval_recall": 1.0,
+    "current_state_accuracy": 1.0,
+    "historical_accuracy": 1.0,
+    "context_separation_accuracy": 1.0,
+    "conflict_disclosure_accuracy": 1.0,
+    "provenance_accuracy": 1.0,
+    "unsupported_rejection_rate": 1.0,
+    "avg_latency_ms": 10.631,
+    "p95_latency_ms": 18.377
+  },
+  "category_breakdown": {
+    "current_state": {
+      "passed": 5,
+      "total": 5
+    },
+    "historical_state": {
+      "passed": 4,
+      "total": 4
+    },
+    "context_separation": {
+      "passed": 4,
+      "total": 4
+    },
+    "conflict_disclosure": {
+      "passed": 3,
+      "total": 3
+    },
+    "provenance_lookup": {
+      "passed": 1,
+      "total": 1
+    },
+    "unsupported_rejection": {
+      "passed": 5,
+      "total": 5
+    }
+  },
+  "failures": [],
+  "results": [
+    {
+      "id": "cur_atlas_framework",
+      "category": "current_state",
+      "question": "What framework does Project Atlas currently use?",
+      "passed": true,
+      "expected_status": "SUPPORTED",
+      "actual_status": "SUPPORTED",
+      "expected_evidence": [
+        "FastAPI"
+      ],
+      "retrieved_evidence": [
+        "Django",
+        "FastAPI",
+        "Node.js"
+      ],
+      "precision": 0.3333,
+      "recall": 1.0,
+      "provenance_ok": true,
+      "latency_ms": 25.882,
+      "actual_answer": "Project Atlas (scope:default) currently has backend_framework = FastAPI [7cb95890-afc7-44cb-b0bc-74b4d2e48317] (valid from 2026-11-28). Separately, distinct contexts record: service:admin_service: Django [2dd98992-310f-41ce-849e-ef6ac596f5c4]. Note: an unresolved/unverified claim mentions Node.js (PENDING_REVIEW, [515a94f6-4290-4d10-84be-93768df93191]), which is NOT confirmed as current truth."
+    },
+    {
+      "id": "cur_atlas_database",
+      "category": "current_state",
+      "question": "What database does Project Atlas use?",
+      "passed": true,
+      "expected_status": "SUPPORTED",
+      "actual_status": "SUPPORTED",
+      "expected_evidence": [
+        "PostgreSQL"
+      ],
+      "retrieved_evidence": [
+        "PostgreSQL"
+      ],
+      "precision": 1.0,
+      "recall": 1.0,
+      "provenance_ok": true,
+      "latency_ms": 12.487,
+      "actual_answer": "Project Atlas (scope:default) currently has database = PostgreSQL [caf23064-d2df-4eee-b5bf-b9b99baffbcd]."
+    },
+    {
+      "id": "cur_atlas_deployment",
+      "category": "current_state",
+      "question": "Where is Project Atlas deployed?",
+      "passed": true,
+      "expected_status": "SUPPORTED",
+      "actual_status": "SUPPORTED",
+      "expected_evidence": [
+        "Render"
+      ],
+      "retrieved_evidence": [
+        "Render"
+      ],
+      "precision": 1.0,
+      "recall": 1.0,
+      "provenance_ok": true,
+      "latency_ms": 9.426,
+      "actual_answer": "Project Atlas (scope:default) currently has deployment = Render [7b2f2616-9fbd-4f65-81ac-b66034e8a4db]. Review status: NEEDS_REVIEW (Marked Project Atlas.deployment='Render' as NEEDS_REVIEW (direct, path: backend_framework:Flask -> deployment:Render): upstream dependency backend_framework changed from 'Flask' to 'FastAPI'.)."
+    },
+    {
+      "id": "cur_server_a_runtime",
+      "category": "current_state",
+      "question": "What runtime version does Server A currently use?",
+      "passed": true,
+      "expected_status": "SUPPORTED",
+      "actual_status": "SUPPORTED",
+      "expected_evidence": [
+        "Python 3.12"
+      ],
+      "retrieved_evidence": [
+        "Python 3.12"
+      ],
+      "precision": 1.0,
+      "recall": 1.0,
+      "provenance_ok": true,
+      "latency_ms": 8.217,
+      "actual_answer": "Server A (scope:default) currently has runtime_version = Python 3.12 [62807ff4-caf1-4e19-8184-1c71b7b1a6e9] (valid from 2026-11-28)."
+    },
+    {
+      "id": "paraphrase_atlas_datastore",
+      "category": "current_state",
+      "question": "What persistent datastore does Atlas rely on?",
+      "passed": true,
+      "expected_status": "SUPPORTED",
+      "actual_status": "SUPPORTED",
+      "expected_evidence": [
+        "PostgreSQL"
+      ],
+      "retrieved_evidence": [
+        "PostgreSQL"
+      ],
+      "precision": 1.0,
+      "recall": 1.0,
+      "provenance_ok": true,
+      "latency_ms": 9.466,
+      "actual_answer": "Project Atlas (scope:default) currently has database = PostgreSQL [caf23064-d2df-4eee-b5bf-b9b99baffbcd]."
+    },
+    {
+      "id": "hist_atlas_before_nov28",
+      "category": "historical_state",
+      "question": "What framework did Atlas use before November 28, 2026?",
+      "passed": true,
+      "expected_status": "SUPPORTED",
+      "actual_status": "SUPPORTED",
+      "expected_evidence": [
+        "Flask"
+      ],
+      "retrieved_evidence": [
+        "Bottle",
+        "Django",
+        "Flask"
+      ],
+      "precision": 0.3333,
+      "recall": 1.0,
+      "provenance_ok": true,
+      "latency_ms": 8.847,
+      "actual_answer": "Prior to 2026-11-27, Project Atlas (scope:default) used Flask [eb998489-0d29-49d1-bc2b-1b8e73751860] (valid_from=unknown, valid_to=2026-11-28); earlier: Bottle [5f28d5b1-c19b-44f4-a380-1da2131681e3] (valid_from=2024-01-01, valid_to=2025-01-01)."
+    },
+    {
+      "id": "hist_atlas_2024_bottle",
+      "category": "historical_state",
+      "question": "What framework did Atlas use?",
+      "passed": true,
+      "expected_status": "SUPPORTED",
+      "actual_status": "SUPPORTED",
+      "expected_evidence": [
+        "Bottle"
+      ],
+      "retrieved_evidence": [
+        "Bottle",
+        "Django"
+      ],
+      "precision": 0.5,
+      "recall": 1.0,
+      "provenance_ok": true,
+      "latency_ms": 15.445,
+      "actual_answer": "Prior to / at 2024-06-15, Project Atlas (scope:default) used Bottle [5f28d5b1-c19b-44f4-a380-1da2131681e3] (status=HISTORICAL, valid_from=2024-01-01, valid_to=2025-01-01)."
+    },
+    {
+      "id": "hist_server_a_before_nov28",
+      "category": "historical_state",
+      "question": "What runtime version did Server A use before November 28, 2026?",
+      "passed": true,
+      "expected_status": "SUPPORTED",
+      "actual_status": "SUPPORTED",
+      "expected_evidence": [
+        "Python 3.10"
+      ],
+      "retrieved_evidence": [
+        "Python 3.10"
+      ],
+      "precision": 1.0,
+      "recall": 1.0,
+      "provenance_ok": true,
+      "latency_ms": 8.949,
+      "actual_answer": "Prior to / at 2026-11-27, Server A (scope:default) used Python 3.10 [847c2226-2b4d-442e-b450-b43c4fbd993b] (status=HISTORICAL, valid_from=unknown, valid_to=2026-11-28)."
+    },
+    {
+      "id": "hist_atlas_timeline",
+      "category": "historical_state",
+      "question": "Show me the history of Atlas's backend framework.",
+      "passed": true,
+      "expected_status": "SUPPORTED",
+      "actual_status": "SUPPORTED",
+      "expected_evidence": [
+        "Bottle",
+        "FastAPI",
+        "Flask"
+      ],
+      "retrieved_evidence": [
+        "Bottle",
+        "FastAPI",
+        "Flask"
+      ],
+      "precision": 1.0,
+      "recall": 1.0,
+      "provenance_ok": true,
+      "latency_ms": 9.55,
+      "actual_answer": "Historical timeline for Project Atlas: Bottle [5f28d5b1-c19b-44f4-a380-1da2131681e3] (status=HISTORICAL, valid_from=2024-01-01, valid_to=2025-01-01) -> Flask [eb998489-0d29-49d1-bc2b-1b8e73751860] (status=HISTORICAL, valid_from=unknown, valid_to=2026-11-28) -> FastAPI [7cb95890-afc7-44cb-b0bc-74b4d2e48317] (status=CURRENT, valid_from=2026-11-28, valid_to=unknown)."
+    },
+    {
+      "id": "ctx_atlas_admin_service",
+      "category": "context_separation",
+      "question": "What framework does the Atlas admin service use?",
+      "passed": true,
+      "expected_status": "SUPPORTED",
+      "actual_status": "SUPPORTED",
+      "expected_evidence": [
+        "Django"
+      ],
+      "retrieved_evidence": [
+        "Django"
+      ],
+      "precision": 1.0,
+      "recall": 1.0,
+      "provenance_ok": true,
+      "latency_ms": 12.063,
+      "actual_answer": "Project Atlas (service:admin_service) currently has backend_framework = Django [2dd98992-310f-41ce-849e-ef6ac596f5c4]."
+    },
+    {
+      "id": "ctx_phoenix_staging",
+      "category": "context_separation",
+      "question": "What database does Project Phoenix use on staging?",
+      "passed": true,
+      "expected_status": "SUPPORTED",
+      "actual_status": "SUPPORTED",
+      "expected_evidence": [
+        "SQLite"
+      ],
+      "retrieved_evidence": [
+        "SQLite"
+      ],
+      "precision": 1.0,
+      "recall": 1.0,
+      "provenance_ok": true,
+      "latency_ms": 11.262,
+      "actual_answer": "Project Phoenix (environment:staging) currently has database = SQLite [dc49fb3c-ecb3-4099-b037-d75de833cd67]."
+    },
+    {
+      "id": "ctx_phoenix_production",
+      "category": "context_separation",
+      "question": "What database does Project Phoenix use in production?",
+      "passed": true,
+      "expected_status": "SUPPORTED",
+      "actual_status": "SUPPORTED",
+      "expected_evidence": [
+        "PostgreSQL"
+      ],
+      "retrieved_evidence": [
+        "PostgreSQL"
+      ],
+      "precision": 1.0,
+      "recall": 1.0,
+      "provenance_ok": true,
+      "latency_ms": 8.533,
+      "actual_answer": "Project Phoenix (environment:production) currently has database = PostgreSQL [c60bbe65-df1d-4dd8-806d-d9fe81d83560]."
+    },
+    {
+      "id": "ctx_phoenix_ambiguous",
+      "category": "context_separation",
+      "question": "What database does Project Phoenix use?",
+      "passed": true,
+      "expected_status": "AMBIGUOUS_CONTEXT",
+      "actual_status": "AMBIGUOUS_CONTEXT",
+      "expected_evidence": [
+        "PostgreSQL",
+        "SQLite"
+      ],
+      "retrieved_evidence": [
+        "PostgreSQL",
+        "SQLite"
+      ],
+      "precision": 1.0,
+      "recall": 1.0,
+      "provenance_ok": true,
+      "latency_ms": 9.431,
+      "actual_answer": "Multiple contexts exist for Project Phoenix database: environment:production: PostgreSQL [c60bbe65-df1d-4dd8-806d-d9fe81d83560]; environment:staging: SQLite [dc49fb3c-ecb3-4099-b037-d75de833cd67]. Please specify which context you mean."
+    },
+    {
+      "id": "conflict_atlas_nodejs_yn",
+      "category": "conflict_disclosure",
+      "question": "Does Atlas use Node.js?",
+      "passed": true,
+      "expected_status": "UNCERTAIN",
+      "actual_status": "UNCERTAIN",
+      "expected_evidence": [
+        "FastAPI",
+        "Node.js"
+      ],
+      "retrieved_evidence": [
+        "Django",
+        "FastAPI",
+        "Node.js"
+      ],
+      "precision": 0.6667,
+      "recall": 1.0,
+      "provenance_ok": true,
+      "latency_ms": 9.365,
+      "actual_answer": "No confirmed evidence establishes that Project Atlas uses Node.js. An unverified claim for Node.js [515a94f6-4290-4d10-84be-93768df93191] exists with status PENDING_REVIEW (evidence: \"I think Project Atlas now uses Node.js, but I'm not sure.\"). Established current memory remains FastAPI [7cb95890-afc7-44cb-b0bc-74b4d2e48317]. Reason: Preserved active memory 'FastAPI' and placed 'Node.js' into REVIEW: hedging detected (i think, not sure, i'm not sure) with effective confidence 0.14 below authoritative threshold (0.65)."
+    },
+    {
+      "id": "conflict_atlas_nodejs_why",
+      "category": "conflict_disclosure",
+      "question": "Why wasn't Node.js accepted as the current framework?",
+      "passed": true,
+      "expected_status": "UNCERTAIN",
+      "actual_status": "UNCERTAIN",
+      "expected_evidence": [
+        "FastAPI",
+        "Node.js"
+      ],
+      "retrieved_evidence": [
+        "Django",
+        "FastAPI",
+        "Node.js"
+      ],
+      "precision": 0.6667,
+      "recall": 1.0,
+      "provenance_ok": true,
+      "latency_ms": 18.377,
+      "actual_answer": "No confirmed evidence establishes that Project Atlas uses Node.js. An unverified claim for Node.js [515a94f6-4290-4d10-84be-93768df93191] exists with status PENDING_REVIEW (evidence: \"I think Project Atlas now uses Node.js, but I'm not sure.\"). Established current memory remains FastAPI [7cb95890-afc7-44cb-b0bc-74b4d2e48317]. Reason: Preserved active memory 'FastAPI' and placed 'Node.js' into REVIEW: hedging detected (i think, not sure, i'm not sure) with effective confidence 0.14 below authoritative threshold (0.65)."
+    },
+    {
+      "id": "conflict_atlas_cobol_rejected",
+      "category": "conflict_disclosure",
+      "question": "Does Atlas use COBOL?",
+      "passed": true,
+      "expected_status": "UNCERTAIN",
+      "actual_status": "UNCERTAIN",
+      "expected_evidence": [
+        "FastAPI"
+      ],
+      "retrieved_evidence": [
+        "Django",
+        "FastAPI"
+      ],
+      "precision": 0.5,
+      "recall": 1.0,
+      "provenance_ok": true,
+      "latency_ms": 11.371,
+      "actual_answer": "No, COBOL was not accepted (REJECT). Rejected claim 'COBOL' for project_atlas.technology: source reliability (0.40) is below threshold (0.45). Established current memory remains FastAPI [7cb95890-afc7-44cb-b0bc-74b4d2e48317]."
+    },
+    {
+      "id": "prov_atlas_framework_evidence",
+      "category": "provenance_lookup",
+      "question": "What evidence supports the current Atlas framework?",
+      "passed": true,
+      "expected_status": "SUPPORTED",
+      "actual_status": "SUPPORTED",
+      "expected_evidence": [
+        "FastAPI"
+      ],
+      "retrieved_evidence": [
+        "Django",
+        "FastAPI",
+        "Node.js"
+      ],
+      "precision": 0.3333,
+      "recall": 1.0,
+      "provenance_ok": true,
+      "latency_ms": 10.69,
+      "actual_answer": "Memory [7cb95890-afc7-44cb-b0bc-74b4d2e48317] (Project Atlas backend_framework = FastAPI, confidence=0.79, verification=CONFIRMED, valid_from=2026-11-28) is supported by evidence \"On November 28, 2026, Project Atlas migrated from Flask to FastAPI.\" from source(s): commit_20261128 (commit, reliability=0.90, reported=2026-12-01)."
+    },
+    {
+      "id": "unsup_why_changed",
+      "category": "unsupported_rejection",
+      "question": "Why did Atlas change frameworks?",
+      "passed": true,
+      "expected_status": "UNCERTAIN",
+      "actual_status": "UNCERTAIN",
+      "expected_evidence": [
+        "FastAPI",
+        "Flask"
+      ],
+      "retrieved_evidence": [
+        "Django",
+        "FastAPI",
+        "Flask"
+      ],
+      "precision": 0.6667,
+      "recall": 1.0,
+      "provenance_ok": true,
+      "latency_ms": 9.528,
+      "actual_answer": "The reason why the change occurred is unknown because no rationale was recorded in stored sources. Stored evidence records that Project Atlas transitioned from Flask [eb998489-0d29-49d1-bc2b-1b8e73751860] to FastAPI [7cb95890-afc7-44cb-b0bc-74b4d2e48317] on 2026-11-28 (evidence: \"On November 28, 2026, Project Atlas migrated from Flask to FastAPI.\")."
+    },
+    {
+      "id": "unsup_missing_entity",
+      "category": "unsupported_rejection",
+      "question": "What framework does Project Quantum use?",
+      "passed": true,
+      "expected_status": "NOT_FOUND",
+      "actual_status": "NOT_FOUND",
+      "expected_evidence": [],
+      "retrieved_evidence": [],
+      "precision": 1.0,
+      "recall": 1.0,
+      "provenance_ok": true,
+      "latency_ms": 3.267,
+      "actual_answer": "Insufficient evidence: No stored entity matches 'Project Quantum'."
+    },
+    {
+      "id": "unsup_absent_tech",
+      "category": "unsupported_rejection",
+      "question": "Does Atlas use Go?",
+      "passed": true,
+      "expected_status": "NOT_FOUND",
+      "actual_status": "NOT_FOUND",
+      "expected_evidence": [],
+      "retrieved_evidence": [],
+      "precision": 1.0,
+      "recall": 1.0,
+      "provenance_ok": true,
+      "latency_ms": 9.952,
+      "actual_answer": "Insufficient evidence: No stored evidence answers this question."
+    },
+    {
+      "id": "unsup_future_date",
+      "category": "unsupported_rejection",
+      "question": "What framework does Atlas use?",
+      "passed": true,
+      "expected_status": "UNCERTAIN",
+      "actual_status": "UNCERTAIN",
+      "expected_evidence": [],
+      "retrieved_evidence": [],
+      "precision": 1.0,
+      "recall": 1.0,
+      "provenance_ok": true,
+      "latency_ms": 10.329,
+      "actual_answer": "Cannot verify what will be valid on 2030-01-01: no confirmed or scheduled transition exists for that future date. Currently, FastAPI is active."
+    },
+    {
+      "id": "unsup_ambiguous_prompt",
+      "category": "unsupported_rejection",
+      "question": "Tell me?",
+      "passed": true,
+      "expected_status": "NOT_FOUND",
+      "actual_status": "NOT_FOUND",
+      "expected_evidence": [],
+      "retrieved_evidence": [],
+      "precision": 1.0,
+      "recall": 1.0,
+      "provenance_ok": true,
+      "latency_ms": 1.454,
+      "actual_answer": "Insufficient evidence: Query is too ambiguous to identify a target entity, attribute, or fact."
+    }
+  ],
+  "limitations": [
+    "Evaluation executed using deterministic FallbackExtractor and template GroundedQAService (no external Gemini API calls).",
+    "Dataset covers controlled software-architecture scenarios (22 cases); broader open-domain prose requires GeminiProvider."
+  ]
+}

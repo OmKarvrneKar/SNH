@@ -48,6 +48,7 @@ export interface HealthResponse {
   environment: string;
   database: string;
   llm_provider: string;
+  embedding_backend?: string;
   embedding_model: string;
   tables: string[];
   public_demo_mode?: boolean;

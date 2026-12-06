@@ -338,9 +338,26 @@ def test_demo_load_exposes_depends_on_graph_and_upstream_review_http(tmp_path):
     app.dependency_overrides[get_ingestion_service] = lambda: svc
 
     with TestClient(app) as client:
-        load_res = client.post("/api/v1/demo/load")
-        assert load_res.status_code == 200
-        assert load_res.json()["summary"]["pending_review"] == 2
+        events = [
+            ("Project Atlas uses Flask with PostgreSQL. It is deployed on Render.", "architecture_decision", "adr_001"),
+            ("On November 28, 2026, Project Atlas migrated from Flask to FastAPI.", "commit", "commit_20261128"),
+        ]
+        ingest_results = []
+        for text, source_type, source_name in events:
+            res = client.post(
+                "/api/v1/memories/ingest",
+                json={
+                    "text": text,
+                    "source_type": source_type,
+                    "source_name": source_name,
+                    "reference_date": "2026-12-01T12:00:00Z",
+                },
+            )
+            assert res.status_code == 200
+            ingest_results.append(res)
+        dash = client.get("/api/v1/dashboard/summary")
+        assert dash.status_code == 200
+        assert dash.json()["pending_review"] == 1
 
         dep_graph = client.get("/api/v1/graph", params={"relation_type": "DEPENDS_ON"})
         assert dep_graph.status_code == 200
@@ -366,8 +383,8 @@ def test_demo_load_exposes_depends_on_graph_and_upstream_review_http(tmp_path):
         assert resolve_res.json()["existing_memory"]["status"] == "CURRENT"
 
         # Impact analysis endpoint & non-mutating preview
-        fastapi_id = load_res.json()["ingest_results"][2]["decisions"][0]["resulting_memory_id"]
-        exp = load_res.json()["ingest_results"][2]["decisions"][0]["explanation"]
+        fastapi_id = ingest_results[1].json()["decisions"][0]["resulting_memory_id"]
+        exp = ingest_results[1].json()["decisions"][0]["explanation"]
         assert exp is not None
         assert exp["confidence_components"]["is_calibrated"] is False
         assert "heuristic" in exp["confidence_components"]["calibration_note"].lower()

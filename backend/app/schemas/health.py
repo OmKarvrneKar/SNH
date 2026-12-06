@@ -13,6 +13,7 @@ class HealthResponse(BaseModel):
     environment: str
     database: str
     llm_provider: str
+    embedding_backend: str
     embedding_model: str
     tables: List[str]
     public_demo_mode: bool = False

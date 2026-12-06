@@ -32,6 +32,7 @@ def health_check(db: Session = Depends(get_db)) -> HealthResponse:
         environment=settings.app_env,
         database="ok",
         llm_provider=settings.resolved_llm_provider,
+        embedding_backend=settings.embedding_backend,
         embedding_model=settings.embedding_model,
         tables=tables,
         public_demo_mode=settings.public_demo_mode,

@@ -1,5 +1,6 @@
 import { Fragment, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
+import { useSearchParams } from "react-router-dom";
 import {
   AlertTriangle,
   Brain,
@@ -35,6 +36,7 @@ const STARTER_PROMPTS = [
   "Does Atlas use Node.js?",
   "Why did Atlas change frameworks?",
   "What evidence supports the current Atlas framework?",
+  "What Kubernetes version does Project Atlas use?",
 ];
 
 function renderAnswerWithMemoryLinks(
@@ -69,7 +71,8 @@ function renderAnswerWithMemoryLinks(
 }
 
 export function AskMemoryMeshPage({ onSelectMemory }: AskMemoryMeshPageProps) {
-  const [question, setQuestion] = useState("What framework does Project Atlas currently use?");
+  const [searchParams] = useSearchParams();
+  const [question, setQuestion] = useState(searchParams.get("question") || STARTER_PROMPTS[0]);
   const [asOfDate, setAsOfDate] = useState("");
   const [contextService, setContextService] = useState("");
   const [history, setHistory] = useState<Array<{ question: string; response: QueryResponse }>>([]);

@@ -8,7 +8,6 @@ import type {
   ConflictResolveRequest,
   ConflictResolveResponse,
   DashboardSummaryOut,
-  DemoLoadResponse,
   EvaluationReport,
   FreshEvaluationReport,
   GraphResponseOut,
@@ -110,11 +109,6 @@ export const memoryApi = {
   getHealth: () => request<HealthResponse>("/health"),
 
   getDashboardSummary: () => request<DashboardSummaryOut>("/dashboard/summary"),
-
-  loadDemoDataset: (preserveExisting = false) =>
-    request<DemoLoadResponse>(`/demo/load?preserve_existing=${preserveExisting}`, {
-      method: "POST",
-    }),
 
   resetDemoDataset: () =>
     request<DashboardSummaryOut>("/demo/reset", {

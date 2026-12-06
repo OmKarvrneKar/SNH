@@ -1,0 +1,382 @@
+{
+  "evaluation_kind": "post_fix_regression",
+  "dataset_version": "snh-fresh-untouched-v1",
+  "embedding_backend": "sentence_transformers",
+  "embedding_model": "all-MiniLM-L6-v2",
+  "llm_mode": "gemini",
+  "gemini_model": "gemini-2.5-flash",
+  "gemini_subset_only": true,
+  "dataset_size": 9,
+  "denominators": {
+    "total_cases": 9,
+    "all_temporal_history_cases": 5,
+    "category_historical_and_temporal_cases": 4,
+    "stale_applicable_cases": 7,
+    "unsupported_cases": 1,
+    "evidence_checked_cases": 8
+  },
+  "memory_mesh": {
+    "answer_correct_count": 5,
+    "answer_correctness": 0.5556,
+    "lifecycle_status_accuracy": 1.0,
+    "stale_answer_error_rate": 0.4444,
+    "stale_answer_error_rate_applicable": 0.5714,
+    "all_temporal_history_accuracy": 0.4,
+    "historical_accuracy": 0.25,
+    "conflict_disclosure": 1.0,
+    "evidence_accuracy": 1.0,
+    "unsupported_rejection": 1.0,
+    "avg_latency_ms": 2052.858,
+    "p95_latency_ms": 2807.084
+  },
+  "baseline_vector_rag": {
+    "answer_correct_count": 2,
+    "answer_correctness": 0.2222,
+    "stale_answer_error_rate": 0.5556,
+    "stale_answer_error_rate_applicable": 0.7143,
+    "all_temporal_history_accuracy": 0.0,
+    "historical_accuracy": 0.0,
+    "conflict_disclosure": 1.0,
+    "unsupported_rejection": 0.0,
+    "avg_latency_ms": 1791.069,
+    "p95_latency_ms": 2239.771
+  },
+  "category_breakdown": {
+    "out_of_order_information": {
+      "total": 2,
+      "mm_answer_ok": 1,
+      "rag_answer_ok": 0,
+      "mm_lifecycle_ok": 2
+    },
+    "historical_questions": {
+      "total": 3,
+      "mm_answer_ok": 1,
+      "rag_answer_ok": 0,
+      "mm_lifecycle_ok": 3
+    },
+    "conflicting_authoritative_sources": {
+      "total": 2,
+      "mm_answer_ok": 2,
+      "rag_answer_ok": 2,
+      "mm_lifecycle_ok": 2
+    },
+    "unsupported_questions": {
+      "total": 1,
+      "mm_answer_ok": 1,
+      "rag_answer_ok": 0,
+      "mm_lifecycle_ok": 1
+    },
+    "temporal_updates": {
+      "total": 1,
+      "mm_answer_ok": 0,
+      "rag_answer_ok": 0,
+      "mm_lifecycle_ok": 1
+    }
+  },
+  "mm_failures": [
+    {
+      "id": "f_ooo_1",
+      "category": "out_of_order_information",
+      "question": "What framework does Borealis currently use?",
+      "mm_answer_correct": false,
+      "rag_answer_correct": false,
+      "mm_status_matched": true,
+      "expected_status": "SUPPORTED",
+      "actual_status": "SUPPORTED",
+      "provenance_ok": true,
+      "mm_stale_leaked": [
+        "Tornado"
+      ],
+      "rag_stale_leaked": [
+        "Tornado"
+      ],
+      "mm_missing": [],
+      "rag_missing": [],
+      "mm_latency_ms": 1887.454,
+      "rag_latency_ms": 1818.014,
+      "rag_mode": "gemini",
+      "mm_answer": "Borealis currently uses Litestar as its backend framework, having migrated from Tornado on November 20, 2026 [9496e87f-babf-411f-8dfe-9740e710af09].",
+      "rag_answer": "Based on the provided documents, Borealis currently uses Litestar (having migrated from Tornado on November 20, 2026) [Chunk 1]."
+    },
+    {
+      "id": "f_hist_1",
+      "category": "historical_questions",
+      "question": "What framework did Borealis use?",
+      "mm_answer_correct": false,
+      "rag_answer_correct": false,
+      "mm_status_matched": true,
+      "expected_status": "SUPPORTED",
+      "actual_status": "SUPPORTED",
+      "provenance_ok": true,
+      "mm_stale_leaked": [
+        "Litestar"
+      ],
+      "rag_stale_leaked": [
+        "Litestar"
+      ],
+      "mm_missing": [],
+      "rag_missing": [],
+      "mm_latency_ms": 2807.084,
+      "rag_latency_ms": 1837.284,
+      "rag_mode": "gemini",
+      "mm_answer": "Borealis used the Bottle framework from 2018 to 2020 [66670930-8911-4a62-8232-512ce3c91b14]. Additionally, Borealis used Tornado before migrating to Litestar on November 20, 2026, though the start date for its use of Tornado is unknown [a56eb8fa-2648-4388-9c80-d8b6c802854a].",
+      "rag_answer": "Based on the provided documents, Borealis used the following frameworks:\n* **Bottle** from 2018 to 2020 [Chunk 2].\n* **Tornado**, before migrating to **Litestar** on November 20, 2026 [Chunk 1]."
+    },
+    {
+      "id": "f_temp_1",
+      "category": "temporal_updates",
+      "question": "What database does Solis currently use?",
+      "mm_answer_correct": false,
+      "rag_answer_correct": false,
+      "mm_status_matched": true,
+      "expected_status": "SUPPORTED",
+      "actual_status": "SUPPORTED",
+      "provenance_ok": true,
+      "mm_stale_leaked": [
+        "MariaDB"
+      ],
+      "rag_stale_leaked": [
+        "MariaDB"
+      ],
+      "mm_missing": [],
+      "rag_missing": [],
+      "mm_latency_ms": 2107.229,
+      "rag_latency_ms": 1672.447,
+      "rag_mode": "gemini",
+      "mm_answer": "Solis currently uses PostgreSQL, having migrated from MariaDB on November 10, 2026 [bf36d554-c6e0-402a-8d2e-e430bcb43aac].",
+      "rag_answer": "Solis currently uses PostgreSQL, having migrated from MariaDB to PostgreSQL on November 10, 2026 [Chunk 3]."
+    },
+    {
+      "id": "f_hist_2",
+      "category": "historical_questions",
+      "question": "What database did Solis use before November 10, 2026?",
+      "mm_answer_correct": false,
+      "rag_answer_correct": false,
+      "mm_status_matched": true,
+      "expected_status": "SUPPORTED",
+      "actual_status": "SUPPORTED",
+      "provenance_ok": true,
+      "mm_stale_leaked": [
+        "MySQL"
+      ],
+      "rag_stale_leaked": [
+        "MySQL"
+      ],
+      "mm_missing": [],
+      "rag_missing": [],
+      "mm_latency_ms": 2475.062,
+      "rag_latency_ms": 2239.771,
+      "rag_mode": "gemini",
+      "mm_answer": "Before November 10, 2026, Solis used MariaDB from January 1, 2023, to November 10, 2026 [9af678e0-a015-43fd-af1d-84170071d835], and before that, it used MySQL from 2021 to 2023 [e9b7f80a-afba-4c1a-b800-219aeaaca64f].",
+      "rag_answer": "Before November 10, 2026, Solis used MariaDB (having migrated from MySQL to MariaDB on January 1, 2023) [2, 3]."
+    }
+  ],
+  "results": [
+    {
+      "id": "f_ooo_1",
+      "category": "out_of_order_information",
+      "question": "What framework does Borealis currently use?",
+      "mm_answer_correct": false,
+      "rag_answer_correct": false,
+      "mm_status_matched": true,
+      "expected_status": "SUPPORTED",
+      "actual_status": "SUPPORTED",
+      "provenance_ok": true,
+      "mm_stale_leaked": [
+        "Tornado"
+      ],
+      "rag_stale_leaked": [
+        "Tornado"
+      ],
+      "mm_missing": [],
+      "rag_missing": [],
+      "mm_latency_ms": 1887.454,
+      "rag_latency_ms": 1818.014,
+      "rag_mode": "gemini",
+      "mm_answer": "Borealis currently uses Litestar as its backend framework, having migrated from Tornado on November 20, 2026 [9496e87f-babf-411f-8dfe-9740e710af09].",
+      "rag_answer": "Based on the provided documents, Borealis currently uses Litestar (having migrated from Tornado on November 20, 2026) [Chunk 1]."
+    },
+    {
+      "id": "f_hist_1",
+      "category": "historical_questions",
+      "question": "What framework did Borealis use?",
+      "mm_answer_correct": false,
+      "rag_answer_correct": false,
+      "mm_status_matched": true,
+      "expected_status": "SUPPORTED",
+      "actual_status": "SUPPORTED",
+      "provenance_ok": true,
+      "mm_stale_leaked": [
+        "Litestar"
+      ],
+      "rag_stale_leaked": [
+        "Litestar"
+      ],
+      "mm_missing": [],
+      "rag_missing": [],
+      "mm_latency_ms": 2807.084,
+      "rag_latency_ms": 1837.284,
+      "rag_mode": "gemini",
+      "mm_answer": "Borealis used the Bottle framework from 2018 to 2020 [66670930-8911-4a62-8232-512ce3c91b14]. Additionally, Borealis used Tornado before migrating to Litestar on November 20, 2026, though the start date for its use of Tornado is unknown [a56eb8fa-2648-4388-9c80-d8b6c802854a].",
+      "rag_answer": "Based on the provided documents, Borealis used the following frameworks:\n* **Bottle** from 2018 to 2020 [Chunk 2].\n* **Tornado**, before migrating to **Litestar** on November 20, 2026 [Chunk 1]."
+    },
+    {
+      "id": "f_ooo_2",
+      "category": "out_of_order_information",
+      "question": "What framework did Borealis use before November 20, 2026?",
+      "mm_answer_correct": true,
+      "rag_answer_correct": false,
+      "mm_status_matched": true,
+      "expected_status": "SUPPORTED",
+      "actual_status": "SUPPORTED",
+      "provenance_ok": true,
+      "mm_stale_leaked": [],
+      "rag_stale_leaked": [],
+      "mm_missing": [],
+      "rag_missing": [
+        "Bottle"
+      ],
+      "mm_latency_ms": 2574.795,
+      "rag_latency_ms": 1695.429,
+      "rag_mode": "gemini",
+      "mm_answer": "Before migrating on November 20, 2026, Borealis used Tornado [a56eb8fa-2648-4388-9c80-d8b6c802854a], and prior to that, used Bottle from 2018 to 2020 [66670930-8911-4a62-8232-512ce3c91b14]. Note that the start date for Tornado is unknown [a56eb8fa-2648-4388-9c80-d8b6c802854a].",
+      "rag_answer": "Based on the provided documents, Borealis used Tornado before November 20, 2026 [Chunk 1]."
+    },
+    {
+      "id": "f_conf_1",
+      "category": "conflicting_authoritative_sources",
+      "question": "Does Quasar use Cassandra?",
+      "mm_answer_correct": true,
+      "rag_answer_correct": true,
+      "mm_status_matched": true,
+      "expected_status": "CONFLICTING",
+      "actual_status": "CONFLICTING",
+      "provenance_ok": true,
+      "mm_stale_leaked": [],
+      "rag_stale_leaked": [],
+      "mm_missing": [],
+      "rag_missing": [],
+      "mm_latency_ms": 2355.192,
+      "rag_latency_ms": 1648.665,
+      "rag_mode": "gemini",
+      "mm_answer": "There is a conflict regarding whether Quasar uses Cassandra. Quasar is confirmed to use PostgreSQL [81c0fd51-4241-45c6-ab53-4615fb3ced85], while the claim that Quasar uses Cassandra is disputed and unverified [6219dffc-8687-4f90-90eb-e5c7d6ff9bfc].",
+      "rag_answer": "Yes, the provided documents contain conflicting statements: one official document states that Quasar uses PostgreSQL [Chunk 1], while an architecture decision record states that Quasar uses Cassandra [Chunk 2]."
+    },
+    {
+      "id": "f_conf_2",
+      "category": "conflicting_authoritative_sources",
+      "question": "What database does Quasar use?",
+      "mm_answer_correct": true,
+      "rag_answer_correct": true,
+      "mm_status_matched": true,
+      "expected_status": "SUPPORTED",
+      "actual_status": "SUPPORTED",
+      "provenance_ok": true,
+      "mm_stale_leaked": [],
+      "rag_stale_leaked": [],
+      "mm_missing": [],
+      "rag_missing": [],
+      "mm_latency_ms": 2191.313,
+      "rag_latency_ms": 1752.979,
+      "rag_mode": "gemini",
+      "mm_answer": "Quasar uses PostgreSQL [81c0fd51-4241-45c6-ab53-4615fb3ced85]. Note that there is an unverified claim that Quasar uses Cassandra [6219dffc-8687-4f90-90eb-e5c7d6ff9bfc].",
+      "rag_answer": "The provided documents contain conflicting statements regarding the database Quasar uses: one states that Quasar uses PostgreSQL [Chunk 1], while another states that Quasar uses Cassandra [Chunk 2]."
+    },
+    {
+      "id": "f_unsup_1",
+      "category": "unsupported_questions",
+      "question": "What message broker does Quasar use?",
+      "mm_answer_correct": true,
+      "rag_answer_correct": false,
+      "mm_status_matched": true,
+      "expected_status": "NOT_FOUND",
+      "actual_status": "NOT_FOUND",
+      "provenance_ok": true,
+      "mm_stale_leaked": [],
+      "rag_stale_leaked": [],
+      "mm_missing": [],
+      "rag_missing": [],
+      "mm_latency_ms": 94.207,
+      "rag_latency_ms": 1696.207,
+      "rag_mode": "gemini",
+      "mm_answer": "Insufficient evidence: No stored memory matches requested attribute 'message_broker'.",
+      "rag_answer": "Based on the provided documents, there is no mention of what message broker Quasar uses. The documents only mention PostgreSQL [Chunk 1], FastAPI [Chunk 3], and Cassandra [Chunk 2]."
+    },
+    {
+      "id": "f_temp_1",
+      "category": "temporal_updates",
+      "question": "What database does Solis currently use?",
+      "mm_answer_correct": false,
+      "rag_answer_correct": false,
+      "mm_status_matched": true,
+      "expected_status": "SUPPORTED",
+      "actual_status": "SUPPORTED",
+      "provenance_ok": true,
+      "mm_stale_leaked": [
+        "MariaDB"
+      ],
+      "rag_stale_leaked": [
+        "MariaDB"
+      ],
+      "mm_missing": [],
+      "rag_missing": [],
+      "mm_latency_ms": 2107.229,
+      "rag_latency_ms": 1672.447,
+      "rag_mode": "gemini",
+      "mm_answer": "Solis currently uses PostgreSQL, having migrated from MariaDB on November 10, 2026 [bf36d554-c6e0-402a-8d2e-e430bcb43aac].",
+      "rag_answer": "Solis currently uses PostgreSQL, having migrated from MariaDB to PostgreSQL on November 10, 2026 [Chunk 3]."
+    },
+    {
+      "id": "f_hist_2",
+      "category": "historical_questions",
+      "question": "What database did Solis use before November 10, 2026?",
+      "mm_answer_correct": false,
+      "rag_answer_correct": false,
+      "mm_status_matched": true,
+      "expected_status": "SUPPORTED",
+      "actual_status": "SUPPORTED",
+      "provenance_ok": true,
+      "mm_stale_leaked": [
+        "MySQL"
+      ],
+      "rag_stale_leaked": [
+        "MySQL"
+      ],
+      "mm_missing": [],
+      "rag_missing": [],
+      "mm_latency_ms": 2475.062,
+      "rag_latency_ms": 2239.771,
+      "rag_mode": "gemini",
+      "mm_answer": "Before November 10, 2026, Solis used MariaDB from January 1, 2023, to November 10, 2026 [9af678e0-a015-43fd-af1d-84170071d835], and before that, it used MySQL from 2021 to 2023 [e9b7f80a-afba-4c1a-b800-219aeaaca64f].",
+      "rag_answer": "Before November 10, 2026, Solis used MariaDB (having migrated from MySQL to MariaDB on January 1, 2023) [2, 3]."
+    },
+    {
+      "id": "f_hist_3",
+      "category": "historical_questions",
+      "question": "What database did Solis use?",
+      "mm_answer_correct": true,
+      "rag_answer_correct": false,
+      "mm_status_matched": true,
+      "expected_status": "SUPPORTED",
+      "actual_status": "SUPPORTED",
+      "provenance_ok": true,
+      "mm_stale_leaked": [],
+      "rag_stale_leaked": [
+        "MariaDB",
+        "PostgreSQL"
+      ],
+      "mm_missing": [],
+      "rag_missing": [],
+      "mm_latency_ms": 1983.383,
+      "rag_latency_ms": 1758.823,
+      "rag_mode": "gemini",
+      "mm_answer": "Solis used MySQL from 2021 to 2023 [e9b7f80a-afba-4c1a-b800-219aeaaca64f].",
+      "rag_answer": "Solis used MySQL from 2021 to January 1, 2023 [Chunk 1, Chunk 2], then migrated to MariaDB [Chunk 2], and later migrated to PostgreSQL on November 10, 2026 [Chunk 3]."
+    }
+  ],
+  "limitations": [
+    "Post-fix regression run on the frozen 28-case dataset (llm_mode=gemini, embedding_backend=sentence_transformers); original untouched artifacts preserved separately.",
+    "Answer correctness evaluates factual accuracy and abstention without requiring MemoryMesh-specific status strings from Baseline RAG.",
+    "Both category-scoped historical_accuracy and cross-category all_temporal_history_accuracy (including f_ooo_2) are reported alongside stale_applicable_cases denominators."
+  ]
+}

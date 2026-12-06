@@ -1,21 +1,18 @@
-"""Tests for Milestone 4 additive backend APIs: demo load/reset, dashboard summary, memory detail/search, graph, timeline, and evaluations."""
-
-from datetime import datetime, timezone
+"""Verify the Project Atlas walkthrough and evaluation APIs."""
 
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import sessionmaker
 
+from app.api.routes import insights
 from app.core.config import Settings
 from app.database.init_db import init_db
 from app.database.session import build_engine, get_db
+from app.judge_demo import ATLAS_EVENTS, ATLAS_REFERENCE_DATE
 from app.main import create_app
 from app.services.conflict_engine.ingestion import IngestionService
 from app.services.extraction.extractor import FactExtractor
 from app.services.extraction.fallback_provider import FallbackExtractor
 from app.services.retrieval.embedder import Embedder
-
-
-DEMO_REF = datetime(2026, 12, 1, 12, 0, 0, tzinfo=timezone.utc)
 
 
 def _make_client(tmp_path):
@@ -30,7 +27,7 @@ def _make_client(tmp_path):
         extractor=FactExtractor(primary_provider=FallbackExtractor()),
         embedder=Embedder(backend="hash"),
         settings=cfg,
-        clock=lambda: DEMO_REF,
+        clock=lambda: ATLAS_REFERENCE_DATE,
     )
 
     def override_db():
@@ -47,19 +44,28 @@ def _make_client(tmp_path):
     return engine, app
 
 
-def test_demo_load_dashboard_explorer_graph_timeline_and_eval(tmp_path):
-    """Exercise /demo/load, /dashboard/summary, /memories filters+detail, /graph, /timeline, /evaluations, and /demo/reset."""
+def test_atlas_dashboard_explorer_graph_timeline_and_eval(tmp_path, monkeypatch):
+    """Exercise the same Atlas events as the launcher and the clean-checkout reports."""
     engine, app = _make_client(tmp_path)
+    monkeypatch.setattr(insights, "LATEST_EVAL_PATH", tmp_path / insights.LATEST_EVAL_PATH.name)
+    monkeypatch.setattr(insights, "LATEST_ADVANCED_EVAL_PATH", tmp_path / insights.LATEST_ADVANCED_EVAL_PATH.name)
 
     with TestClient(app) as client:
-        # 1. Load Project Atlas demo dataset via real ingestion pipeline
-        loaded = client.post("/api/v1/demo/load")
-        assert loaded.status_code == 200
-        body = loaded.json()
-        assert body["status"] == "loaded"
-        assert body["events_ingested"] == 7
+        for text, source_type, source_name in ATLAS_EVENTS:
+            res = client.post(
+                "/api/v1/memories/ingest",
+                json={
+                    "text": text,
+                    "source_type": source_type,
+                    "source_name": source_name,
+                    "reference_date": ATLAS_REFERENCE_DATE.isoformat(),
+                },
+            )
+            assert res.status_code == 200
 
-        summary = body["summary"]
+        dash = client.get("/api/v1/dashboard/summary")
+        assert dash.status_code == 200
+        summary = dash.json()
         # Bottle (hist), Flask (hist), PostgreSQL (curr), Render (needs_review due to Flask->FastAPI),
         # FastAPI (curr), Django (curr), Node.js (pending_review),
         # Sanic (curr billing_service), Tornado (disputed contradiction on billing_service)
@@ -73,9 +79,7 @@ def test_demo_load_dashboard_explorer_graph_timeline_and_eval(tmp_path):
         assert len(summary["recent_activity"]) >= 7
 
         # 2. Dashboard summary endpoint matches
-        dash = client.get("/api/v1/dashboard/summary")
-        assert dash.status_code == 200
-        assert dash.json()["total_memories"] == 9
+        assert summary["total_memories"] == 9
 
         # 3. Memory Explorer filters (q, as_of, sort, detail)
         search_res = client.get("/api/v1/memories", params={"q": "FastAPI", "sort": "relevance"})
@@ -146,11 +150,18 @@ def test_demo_load_dashboard_explorer_graph_timeline_and_eval(tmp_path):
         eval_latest = client.get("/api/v1/evaluations/latest")
         assert eval_latest.status_code == 200
         assert eval_latest.json()["dataset_size"] == 22
+        assert eval_latest.json()["id"] == ev_json["id"]
+
+        advanced = client.get("/api/v1/evaluations/advanced/latest").json()
+        assert advanced["dataset_size"] == 72
+        assert advanced["artifact_source"] == "packaged_reference"
 
         fresh_fallback = client.get("/api/v1/evaluations/fresh/latest")
         assert fresh_fallback.status_code == 200
         assert fresh_fallback.json()["dataset_size"] == 28
         assert fresh_fallback.json()["evaluation_kind"] == "original_untouched"
+        assert fresh_fallback.json()["artifact_source"] == "packaged_reference"
+        assert fresh_fallback.json()["memory_mesh"]["answer_correct_count"] == 23
 
         fresh_gemini = client.get("/api/v1/evaluations/fresh-gemini/latest")
         assert fresh_gemini.status_code == 200
@@ -161,20 +172,5 @@ def test_demo_load_dashboard_explorer_graph_timeline_and_eval(tmp_path):
         reset = client.post("/api/v1/demo/reset")
         assert reset.status_code == 200
         assert reset.json()["total_memories"] == 0
-
-        # 8. Safe preserve_existing=true demo seeding keeps existing user data intact
-        custom = client.post(
-            "/api/v1/memories/ingest",
-            json={
-                "text": "UserProject uses PostgreSQL.",
-                "source_type": "official_doc",
-                "source_name": "user_notes",
-                "reference_date": "2026-12-01T12:00:00Z",
-            },
-        )
-        assert custom.status_code == 200
-        seeded = client.post("/api/v1/demo/load", params={"preserve_existing": "true"})
-        assert seeded.status_code == 200
-        assert seeded.json()["summary"]["total_memories"] == 10  # 1 user + 9 Project Atlas demo memories
 
     engine.dispose()

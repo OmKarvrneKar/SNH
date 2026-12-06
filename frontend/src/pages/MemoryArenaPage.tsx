@@ -56,6 +56,7 @@ function CorrectnessBadge({ result }: { result: CorrectnessResult }) {
 }
 
 export function MemoryArenaPage() {
+  const healthQuery = useQuery({ queryKey: ["health"], queryFn: memoryApi.getHealth });
   const presetsQuery = useQuery({
     queryKey: ["arena-presets"],
     queryFn: () => memoryApi.listArenaPresets(),
@@ -82,14 +83,14 @@ export function MemoryArenaPage() {
   const [question, setQuestion] = useState("Does Project Atlas currently use Node.js?");
   const [referenceDate, setReferenceDate] = useState("2026-12-01T12:00:00Z");
   const [groundTruth, setGroundTruth] = useState<ArenaGroundTruth | null>(null);
-  const [embeddingBackend, setEmbeddingBackend] = useState<"sentence_transformers" | "hash">(
-    "sentence_transformers"
-  );
+  const [embeddingOverride, setEmbeddingOverride] = useState<"sentence_transformers" | "hash">();
+  const embeddingBackend = embeddingOverride ?? (healthQuery.data?.embedding_backend === "hash" ? "hash" : "sentence_transformers");
   const [result, setResult] = useState<ArenaCompareResponse | null>(null);
   const [statementsExpanded, setStatementsExpanded] = useState(true);
   const resultsRef = useRef<HTMLDivElement>(null);
 
   const presets = presetsQuery.data ?? [];
+  const selectedPreset = presets.find((preset) => preset.id === selectedPresetId);
 
   const applyPreset = (preset: ArenaPresetScenario) => {
     setSelectedPresetId(preset.id);
@@ -111,6 +112,8 @@ export function MemoryArenaPage() {
       memoryApi.compareArena({
         statements,
         question,
+        as_of: selectedPreset?.as_of,
+        context: selectedPreset?.context,
         reference_date: referenceDate || new Date().toISOString(),
         top_k: 4,
         embedding_backend: embeddingBackend,
@@ -167,7 +170,7 @@ export function MemoryArenaPage() {
           <select
             value={embeddingBackend}
             onChange={(e) =>
-              setEmbeddingBackend(e.target.value as "sentence_transformers" | "hash")
+              setEmbeddingOverride(e.target.value as "sentence_transformers" | "hash")
             }
             className="px-2.5 py-2 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-200"
             aria-label="Embedding backend"
@@ -330,7 +333,11 @@ export function MemoryArenaPage() {
                 <input
                   type="text"
                   value={referenceDate}
-                  onChange={(e) => setReferenceDate(e.target.value)}
+                  onChange={(e) => {
+                    setReferenceDate(e.target.value);
+                    setSelectedPresetId("custom");
+                    setGroundTruth(null);
+                  }}
                   className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 font-mono text-zinc-200"
                 />
               </div>

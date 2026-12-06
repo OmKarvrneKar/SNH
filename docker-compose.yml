@@ -15,13 +15,13 @@ services:
       EMBEDDING_BACKEND: ${EMBEDDING_BACKEND:-sentence_transformers}
       EMBEDDING_MODEL: ${EMBEDDING_MODEL:-all-MiniLM-L6-v2}
       ADMIN_API_KEY: ${ADMIN_API_KEY:-}
-      ALLOW_DESTRUCTIVE_DEMO_ROUTES: ${ALLOW_DESTRUCTIVE_DEMO_ROUTES:-true}
-      PUBLIC_DEMO_MODE: ${PUBLIC_DEMO_MODE:-false}
-      TRUST_UNAUTHENTICATED_SOURCE_TYPES: ${TRUST_UNAUTHENTICATED_SOURCE_TYPES:-true}
+      ALLOW_DESTRUCTIVE_DEMO_ROUTES: ${ALLOW_DESTRUCTIVE_DEMO_ROUTES:-false}
+      PUBLIC_DEMO_MODE: ${PUBLIC_DEMO_MODE:-true}
+      TRUST_UNAUTHENTICATED_SOURCE_TYPES: ${TRUST_UNAUTHENTICATED_SOURCE_TYPES:-false}
       LLM_RATE_LIMIT_PER_MINUTE: ${LLM_RATE_LIMIT_PER_MINUTE:-60}
-      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000,http://localhost:5173}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000,http://localhost:5173,http://127.0.0.1:5173}
     ports:
-      - "${BACKEND_PORT:-8000}:8000"
+      - "127.0.0.1:${BACKEND_PORT:-8000}:8000"
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=3)"]
       interval: 15s

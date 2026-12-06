@@ -10,8 +10,6 @@ import {
   Layers,
   MessageSquareText,
   Network,
-  Play,
-  RefreshCw,
   Scale,
   ShieldAlert,
   ShieldCheck,
@@ -76,11 +74,6 @@ export function DashboardPage({ onSelectMemory }: DashboardPageProps) {
     queryClient.invalidateQueries({ queryKey: ["timeline"] });
   };
 
-  const loadDemoMutation = useMutation({
-    mutationFn: (preserveExisting: boolean) => memoryApi.loadDemoDataset(preserveExisting),
-    onSuccess: invalidateAll,
-  });
-
   const resetDemoMutation = useMutation({
     mutationFn: () => memoryApi.resetDemoDataset(),
     onSuccess: invalidateAll,
@@ -90,8 +83,9 @@ export function DashboardPage({ onSelectMemory }: DashboardPageProps) {
   const memories = memoriesQuery.data ?? [];
   const health = healthQuery.data;
 
-  const canMutateDemo = health?.mutations_enabled !== false;
-  const canResetDb = health?.destructive_routes_enabled !== false;
+  const canResetDb = health?.destructive_routes_enabled === true;
+  const canIngest = health?.mutations_enabled === true;
+  const judgeDemo = health?.environment === "judge-demo";
 
   const freshFallback = freshEvalQuery.data;
   const freshGemini = freshGeminiQuery.data;
@@ -123,17 +117,17 @@ export function DashboardPage({ onSelectMemory }: DashboardPageProps) {
             <span>MemoryMesh Intelligence Console</span>
             <span className="text-zinc-500">·</span>
             <span className="text-zinc-300">SNH-AI-03</span>
-            <span className="px-2 py-0.5 rounded bg-zinc-800 border border-zinc-700 text-[11px] text-zinc-300">
-              Synthetic Project Atlas Demo Dataset
-            </span>
+            {judgeDemo && (
+              <span className="px-2 py-0.5 rounded bg-zinc-800 border border-zinc-700 text-[11px] text-zinc-300">
+                Isolated Project Atlas demo
+              </span>
+            )}
           </div>
           <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-zinc-100">
-            Conflict-Aware, Bi-Temporal AI Memory — Not Append-Only Vector Chunks
+            Conflict-aware memory for AI agents
           </h1>
           <p className="text-sm text-zinc-300 leading-relaxed">
-            Conventional RAG retrieves stale migrations, rumors, and contradictory scopes side-by-side.
-            MemoryMesh enforces half-open <span className="font-mono text-indigo-300">[valid_from, valid_to)</span>{" "}
-            intervals, 7-way deterministic conflict resolution, source-reliability gating, and bounded downstream impact analysis.
+            See what changed, when it was valid, which sources support it, and what needs review.
           </p>
           <div className="flex flex-wrap items-center gap-2.5 pt-1">
             <Link
@@ -161,22 +155,6 @@ export function DashboardPage({ onSelectMemory }: DashboardPageProps) {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-          {canMutateDemo && (
-            <button
-              onClick={() => loadDemoMutation.mutate((summary?.total_memories ?? 0) > 0)}
-              disabled={loadDemoMutation.isPending}
-              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-medium bg-zinc-800 hover:bg-zinc-700 disabled:opacity-60 text-zinc-100 border border-zinc-700 transition-colors"
-            >
-              {loadDemoMutation.isPending ? (
-                <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <Play className="w-3.5 h-3.5 text-indigo-300" />
-              )}
-              {(summary?.total_memories ?? 0) > 0
-                ? "Seed Demo (Preserve Existing)"
-                : "Load Project Atlas Demo"}
-            </button>
-          )}
           {canResetDb && (
             <button
               onClick={() => {
@@ -194,7 +172,7 @@ export function DashboardPage({ onSelectMemory }: DashboardPageProps) {
               Reset DB
             </button>
           )}
-          {!canMutateDemo && (
+          {health?.public_demo_mode && (
             <div className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs bg-emerald-500/10 border border-emerald-500/30 text-emerald-200">
               <ShieldCheck className="w-3.5 h-3.5" />
               Public Read-Only Protection Active
@@ -203,11 +181,32 @@ export function DashboardPage({ onSelectMemory }: DashboardPageProps) {
         </div>
       </div>
 
-      {(loadDemoMutation.isError || summaryQuery.isError) && (
+      {judgeDemo && (
+        <section aria-labelledby="judge-walkthrough" className="rounded-xl border border-indigo-500/30 bg-indigo-500/5 p-4 space-y-3">
+          <h2 id="judge-walkthrough" className="text-sm font-semibold text-zinc-100">Project Atlas walkthrough</h2>
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+            {[
+              { label: "Current framework", path: `/ask?${new URLSearchParams({ question: "What framework does Project Atlas currently use?" })}`, detail: "Find FastAPI and open its source citation." },
+              { label: "Historical answer", path: `/ask?${new URLSearchParams({ question: "What framework did Atlas use before November 28, 2026?" })}`, detail: "Find Flask before the migration." },
+              { label: "Billing conflict", path: "/conflicts", detail: "Compare the evidence for Sanic and Tornado." },
+              { label: "Dependency impact", path: "/impact", detail: "See why the Render deployment needs review." },
+            ].map(({ label, path, detail }) => (
+              <Link key={label} to={path} className="rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 hover:border-indigo-400 focus-visible:outline focus-visible:outline-indigo-400">
+                <span className="flex items-center justify-between gap-2 text-xs font-semibold text-indigo-200">
+                  {label}<ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                </span>
+                <span className="mt-1 block text-xs text-zinc-300">{detail}</span>
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {summaryQuery.isError && (
         <div className="p-3.5 rounded-lg border border-rose-500/30 bg-rose-500/10 text-rose-200 text-xs">
           Backend error:{" "}
-          {(loadDemoMutation.error || summaryQuery.error) instanceof Error
-            ? (loadDemoMutation.error || summaryQuery.error)!.message
+          {summaryQuery.error instanceof Error
+            ? summaryQuery.error.message
             : "Unable to communicate with API"}
         </div>
       )}
@@ -354,20 +353,18 @@ export function DashboardPage({ onSelectMemory }: DashboardPageProps) {
         <div className="p-8 rounded-xl bg-zinc-900/40 border border-dashed border-zinc-800 text-center space-y-3">
           <h2 className="text-base font-medium text-zinc-200">No memories stored yet</h2>
           <p className="text-xs text-zinc-300 max-w-md mx-auto">
-            Load the synthetic Project Atlas demonstration dataset or run an isolated side-by-side comparison in Memory Arena.
+            {canIngest ? "Ingest a source to start building memory." : "Explore an isolated comparison in Memory Arena."}
           </p>
           <div className="flex justify-center gap-3 pt-1">
-            {canMutateDemo && (
-              <button
-                onClick={() => loadDemoMutation.mutate(false)}
-                className="px-3.5 py-2 rounded-lg text-xs font-medium bg-indigo-600 hover:bg-indigo-500 text-white"
-              >
-                Load Project Atlas Demo
-              </button>
-            )}
+            {canIngest && <Link
+              to="/ingest"
+              className="px-3.5 py-2 rounded-lg text-xs font-medium bg-indigo-600 hover:bg-indigo-500 text-white"
+            >
+              Ingest Knowledge
+            </Link>}
             <Link
               to="/arena"
-              className="px-3.5 py-2 rounded-lg text-xs font-medium bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700"
+              className={`px-3.5 py-2 rounded-lg text-xs font-medium ${canIngest ? "bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700" : "bg-indigo-600 hover:bg-indigo-500 text-white"}`}
             >
               Open Memory Arena
             </Link>

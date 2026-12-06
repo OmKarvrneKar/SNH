@@ -1,19 +1,21 @@
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { AppShellLayout } from "./components/AppShellLayout";
 import { MemoryDetailDrawer } from "./components/MemoryDetailDrawer";
+import { RouteErrorBoundary } from "./components/RouteErrorBoundary";
 import { ThemeProvider } from "./context/ThemeContext";
-import { AskMemoryMeshPage } from "./pages/AskMemoryMeshPage";
-import { ConflictsPage } from "./pages/ConflictsPage";
 import { DashboardPage } from "./pages/DashboardPage";
-import { EvaluationPage } from "./pages/EvaluationPage";
-import { ImpactAnalysisPage } from "./pages/ImpactAnalysisPage";
-import { IngestPage } from "./pages/IngestPage";
-import { MemoryArenaPage } from "./pages/MemoryArenaPage";
-import { MemoryExplorerPage } from "./pages/MemoryExplorerPage";
-import { MemoryGraphPage } from "./pages/MemoryGraphPage";
-import { TimelinePage } from "./pages/TimelinePage";
+
+const AskMemoryMeshPage = lazy(() => import("./pages/AskMemoryMeshPage").then((page) => ({ default: page.AskMemoryMeshPage })));
+const ConflictsPage = lazy(() => import("./pages/ConflictsPage").then((page) => ({ default: page.ConflictsPage })));
+const EvaluationPage = lazy(() => import("./pages/EvaluationPage").then((page) => ({ default: page.EvaluationPage })));
+const ImpactAnalysisPage = lazy(() => import("./pages/ImpactAnalysisPage").then((page) => ({ default: page.ImpactAnalysisPage })));
+const IngestPage = lazy(() => import("./pages/IngestPage").then((page) => ({ default: page.IngestPage })));
+const MemoryArenaPage = lazy(() => import("./pages/MemoryArenaPage").then((page) => ({ default: page.MemoryArenaPage })));
+const MemoryExplorerPage = lazy(() => import("./pages/MemoryExplorerPage").then((page) => ({ default: page.MemoryExplorerPage })));
+const MemoryGraphPage = lazy(() => import("./pages/MemoryGraphPage").then((page) => ({ default: page.MemoryGraphPage })));
+const TimelinePage = lazy(() => import("./pages/TimelinePage").then((page) => ({ default: page.TimelinePage })));
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -24,27 +26,30 @@ const queryClient = new QueryClient({
   },
 });
 
-export function App() {
+function AppRoutes() {
   const [selectedMemoryId, setSelectedMemoryId] = useState<string | null>(null);
+  const { pathname } = useLocation();
 
   return (
-    <QueryClientProvider client={queryClient}>
-      <ThemeProvider>
-        <BrowserRouter>
+    <>
           <AppShellLayout>
-            <Routes>
-              <Route path="/" element={<DashboardPage onSelectMemory={setSelectedMemoryId} />} />
-              <Route path="/ask" element={<AskMemoryMeshPage onSelectMemory={setSelectedMemoryId} />} />
-              <Route path="/memories" element={<MemoryExplorerPage onSelectMemory={setSelectedMemoryId} />} />
-              <Route path="/ingest" element={<IngestPage onSelectMemory={setSelectedMemoryId} />} />
-              <Route path="/timeline" element={<TimelinePage onSelectMemory={setSelectedMemoryId} />} />
-              <Route path="/conflicts" element={<ConflictsPage onSelectMemory={setSelectedMemoryId} />} />
-              <Route path="/graph" element={<MemoryGraphPage onSelectMemory={setSelectedMemoryId} />} />
-              <Route path="/impact" element={<ImpactAnalysisPage onSelectMemory={setSelectedMemoryId} />} />
-              <Route path="/arena" element={<MemoryArenaPage />} />
-              <Route path="/evaluation" element={<EvaluationPage />} />
-              <Route path="*" element={<Navigate to="/" replace />} />
-            </Routes>
+            <RouteErrorBoundary key={pathname}>
+            <Suspense fallback={<p role="status" className="text-sm text-zinc-400">Loading page…</p>}>
+              <Routes>
+                <Route path="/" element={<DashboardPage onSelectMemory={setSelectedMemoryId} />} />
+                <Route path="/ask" element={<AskMemoryMeshPage onSelectMemory={setSelectedMemoryId} />} />
+                <Route path="/memories" element={<MemoryExplorerPage onSelectMemory={setSelectedMemoryId} />} />
+                <Route path="/ingest" element={<IngestPage onSelectMemory={setSelectedMemoryId} />} />
+                <Route path="/timeline" element={<TimelinePage onSelectMemory={setSelectedMemoryId} />} />
+                <Route path="/conflicts" element={<ConflictsPage onSelectMemory={setSelectedMemoryId} />} />
+                <Route path="/graph" element={<MemoryGraphPage onSelectMemory={setSelectedMemoryId} />} />
+                <Route path="/impact" element={<ImpactAnalysisPage onSelectMemory={setSelectedMemoryId} />} />
+                <Route path="/arena" element={<MemoryArenaPage />} />
+                <Route path="/evaluation" element={<EvaluationPage />} />
+                <Route path="*" element={<Navigate to="/" replace />} />
+              </Routes>
+            </Suspense>
+            </RouteErrorBoundary>
           </AppShellLayout>
 
           <MemoryDetailDrawer
@@ -52,6 +57,16 @@ export function App() {
             onClose={() => setSelectedMemoryId(null)}
             onSelectMemory={setSelectedMemoryId}
           />
+    </>
+  );
+}
+
+export function App() {
+  return (
+    <QueryClientProvider client={queryClient}>
+      <ThemeProvider>
+        <BrowserRouter>
+          <AppRoutes />
         </BrowserRouter>
       </ThemeProvider>
     </QueryClientProvider>

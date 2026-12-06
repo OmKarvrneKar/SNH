@@ -53,8 +53,8 @@ Concise reference for engineers maintaining, extending, or deploying MemoryMesh.
 - **Unit Tests (`backend/tests/conftest.py`):** Forces `LLM_PROVIDER=fallback` automatically across `pytest -v` so offline tests never burn live Gemini quota.
   - Run backend tests: `cd backend && python -m pytest -v`
   - Run frontend checks: `cd frontend && npm test && npm run build`
-- **Production Deployment Controls (`.env.production.example`):**
-  - `ALLOW_DESTRUCTIVE_DEMO_ROUTES=false` disables `/demo/reset`, destructive `/demo/load`, and `/evaluations/*/run` unless `ADMIN_API_KEY` is supplied via `X-Admin-Key`.
+- **Compose deployment controls:**
+  - `PUBLIC_DEMO_MODE=true` and `ALLOW_DESTRUCTIVE_DEMO_ROUTES=false` are the persistent stack defaults. Shared mutations require a configured admin key and a valid `X-Admin-Key` header.
   - `LLM_RATE_LIMIT_PER_MINUTE=20` caps per-client burst calls to AI endpoints (`/memories/ingest`, `/query`, `/arena/compare`, `/evaluations/advanced/run`).
-  - Specify exact `CORS_ORIGINS` (never `*` with credentials) and supply managed PostgreSQL 16 via `DATABASE_URL`.
+  - Specify exact `CORS_ORIGINS` for the deployed frontend. SQLite is the verified default. Test optional PostgreSQL compatibility in the target environment before deployment.
 

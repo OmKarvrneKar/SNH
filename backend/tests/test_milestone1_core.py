@@ -42,14 +42,17 @@ EXPECTED_TABLES = {
 }
 
 
-def test_settings_provider_resolution():
+def test_settings_provider_resolution(monkeypatch):
     """Auto mode uses fallback without a key and gemini when a key is provided."""
-    settings_no_key = Settings(llm_provider="auto", gemini_api_key="")
+    monkeypatch.delenv("CORS_ORIGINS", raising=False)
+    settings_no_key = Settings(_env_file=None, llm_provider="auto", gemini_api_key="")
     assert settings_no_key.resolved_llm_provider == "fallback"
 
-    settings_with_key = Settings(llm_provider="auto", gemini_api_key="test-key-value")
+    settings_with_key = Settings(_env_file=None, llm_provider="auto", gemini_api_key="test-key-value")
     assert settings_with_key.resolved_llm_provider == "gemini"
-    assert settings_no_key.cors_origin_list == ["http://localhost:5173", "http://127.0.0.1:5173"]
+    assert settings_no_key.cors_origin_list == [
+        "http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:3000"
+    ]
 
 
 def test_schema_tables_indexes_and_relationships(tmp_path):
@@ -231,9 +234,6 @@ def test_public_deployment_security_guards(tmp_path, monkeypatch):
         with TestClient(app) as client:
             blocked_reset = client.post("/api/v1/demo/reset")
             assert blocked_reset.status_code == 403
-
-            blocked_load = client.post("/api/v1/demo/load")
-            assert blocked_load.status_code == 403
 
             # Admin key mode allows access only when X-Admin-Key matches
             monkeypatch.setenv("ALLOW_DESTRUCTIVE_DEMO_ROUTES", "true")
